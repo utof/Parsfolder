@@ -9,6 +9,11 @@ from bs4 import BeautifulSoup
 import random
 from datetime import datetime, timedelta
 import sys
+# --- New imports for robust ChromeDriver ---
+from selenium.webdriver.chrome.options import Options
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
+# -----------------------------------------
 
 # --- Список User-Agent'ов для ротации ---
 USER_AGENTS = [
@@ -24,7 +29,6 @@ USER_AGENTS = [
 
 # --- Chrome options/proxy с ротацией ---
 def get_chrome_options_with_proxy():
-    from selenium.webdriver.chrome.options import Options
     chrome_options = Options()
     chrome_options.add_argument('--disable-gpu')
     chrome_options.add_argument('--no-sandbox')
@@ -44,8 +48,8 @@ def get_chrome_options_with_proxy():
     chrome_options.add_argument('--disable-extensions')
     chrome_options.add_argument('--disable-plugins')
     chrome_options.add_argument('--disable-images')
-    chrome_options.add_argument('--disable-javascript')
-    chrome_options.add_argument('--disable-css')
+    # chrome_options.add_argument('--disable-javascript') # Disabling JS can break sites
+    # chrome_options.add_argument('--disable-css')
     
     # Отключаем логи и ошибки
     chrome_options.add_argument('--log-level=3')
@@ -307,7 +311,12 @@ def get_listorg_debt_sum(inn):
     """Парсинг долгов с list-org.com"""
     MAX_WAIT = 30
     chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(options=chrome_options)
+    
+    # --- MODIFIED: Use webdriver-manager ---
+    print("  [list-org] Setting up ChromeDriver...")
+    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+    # -----------------------------------------
+    
     try:
         url = "https://www.list-org.com"
         driver.get(url)
@@ -425,7 +434,12 @@ def get_companium_debt_sum(inn):
     """Парсинг долгов с companium.ru"""
     MAX_WAIT = 30
     chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(options=chrome_options)
+    
+    # --- MODIFIED: Use webdriver-manager ---
+    print("  [companium] Setting up ChromeDriver...")
+    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+    # -----------------------------------------
+    
     try:
         url = "https://companium.ru/"
         driver.get(url)
@@ -653,4 +667,4 @@ if __name__ == "__main__":
     print(f"\nГотово! Итог сохранён в {FILENAME}")
     print(f"Всего обработано: {len(results)} компаний")
     print(f"Общее время работы: {total_time/60:.1f} минут")
-    print(f"Среднее время на запись: {total_time/len(results):.1f} секунд") 
+    print(f"Среднее время на запись: {total_time/len(results):.1f} секунд")

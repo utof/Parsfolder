@@ -17,6 +17,11 @@ import re
 import random
 import zipfile
 import os
+# --- New imports for robust ChromeDriver ---
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
+# -----------------------------------------
+
 # Добавляем selenium-wire для работы с прокси (пока закомментировано)
 # from seleniumwire import webdriver as wire_webdriver
 
@@ -197,7 +202,12 @@ chrome.webRequest.onAuthRequired.addListener(
         chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
         chrome_options.add_experimental_option('useAutomationExtension', False)
         chrome_options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        driver = webdriver.Chrome(options=chrome_options)
+        
+        # --- MODIFIED: Use webdriver-manager ---
+        print("Setting up ChromeDriver...")
+        driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+        # -----------------------------------------
+
         driver.get(self.base_url)
 
         # 1. Ждём появления хотя бы одной карточки (без клика по "Найти")
@@ -370,7 +380,10 @@ chrome.webRequest.onAuthRequired.addListener(
         if driver is None:
             # Используем Chrome вместо Firefox
             chrome_options = self.get_chrome_options_with_proxy()
-            driver = webdriver.Chrome(options=chrome_options)
+            # --- MODIFIED: Use webdriver-manager ---
+            print("Setting up ChromeDriver for list-org...")
+            driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+            # -----------------------------------------
             close_driver = True
         
         try:
@@ -1195,7 +1208,11 @@ chrome.webRequest.onAuthRequired.addListener(
         # 3. Извлекаем долги для всех компаний
         print("Извлекаем долги для всех компаний...")
         chrome_options = self.get_chrome_options_with_proxy()
-        driver = webdriver.Chrome(options=chrome_options)
+        
+        # --- MODIFIED: Use webdriver-manager ---
+        print("Setting up ChromeDriver...")
+        driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+        # -----------------------------------------
         
         try:
             blocked_companies = []  # Список заблокированных компаний
@@ -1256,7 +1273,11 @@ chrome.webRequest.onAuthRequired.addListener(
     def test_listorg_text(self, inn):
         """Тестовая функция для проверки извлечения текста"""
         chrome_options = self.get_chrome_options_with_proxy()
-        driver = webdriver.Chrome(options=chrome_options)
+        
+        # --- MODIFIED: Use webdriver-manager ---
+        print("Setting up ChromeDriver for test...")
+        driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+        # -----------------------------------------
         
         try:
             result = self.get_listorg_text(inn, driver)
@@ -1303,4 +1324,4 @@ if __name__ == "__main__":
     # Для запуска GUI раскомментируйте:
     # root = tk.Tk()
     # app = App(root)
-    # root.mainloop() 
+    # root.mainloop()
