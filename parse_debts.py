@@ -11,6 +11,7 @@ from bs4 import BeautifulSoup
 import random
 from datetime import datetime, timedelta
 import sys
+import os
 
 # --- Список User-Agent'ов для ротации ---
 USER_AGENTS = [
@@ -557,20 +558,21 @@ def calculate_eta(start_time, processed, total):
     eta_time = datetime.now() + timedelta(seconds=eta_seconds)
     return eta_time.strftime("%H:%M:%S")
 
-def main(input_filename="filtered_companies_jur.xlsx"):
-    # Работаем с файлом с сохраненными данными
-    FILENAME = "filtered_rau_companies_with_debts.xlsx"
+def main(base_dir):
+    input_file = os.path.join(base_dir, "filtered_companies_jur.xlsx")
+    output_file = os.path.join(base_dir, "filtered_rau_companies_with_debts.xlsx")
+
     try:
-        df = pd.read_excel(input_filename, engine='openpyxl')
+        df = pd.read_excel(input_file, engine='openpyxl')
     except Exception as e:
-        print(f"Ошибка при чтении файла {input_filename}: {e}")
+        print(f"Ошибка при чтении файла {input_file}: {e}")
         print("Пробуем альтернативный способ...")
         try:
-            df = pd.read_excel(input_filename, engine='xlrd')
+            df = pd.read_excel(input_file, engine='xlrd')
         except Exception as e2:
-            print(f"Ошибка при чтении файла {input_filename}: {e2}")
+            print(f"Ошибка при чтении файла {input_file}: {e2}")
             exit(1)
-    print(f"Загружено {len(df)} компаний из {input_filename}")
+    print(f"Загружено {len(df)} компаний из {input_file}")
 
     # Проверяем наличие столбца и переименовываем если нужно
     if "Сумма долгов" in df.columns:
@@ -630,28 +632,29 @@ def main(input_filename="filtered_companies_jur.xlsx"):
         # Сохраняем прогресс прямо в основной файл каждые 3 записи
         if processed_count % 3 == 0 and processed_count > 0:
             temp_df = pd.DataFrame(results + [r for _, r in df.iloc[int(i)+1:].iterrows()])
-            temp_df.to_excel(FILENAME, index=False)
+            temp_df.to_excel(output_file, index=False)
             eta = calculate_eta(start_time, processed_count, len(df))
-            print(f"[ПРОГРЕСС] Сохранено {len(results)} записей в {FILENAME}")
+            print(f"[ПРОГРЕСС] Сохранено {len(results)} записей в {output_file}")
             print(f"[ПРОГРЕСС] Обработано: {processed_count}/{len(df)} ({processed_count/len(df)*100:.1f}%)")
             print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
         
         # Также сохраняем каждые 50 записей для безопасности
         if processed_count % 50 == 0 and processed_count > 0:
             temp_df = pd.DataFrame(results + [r for _, r in df.iloc[int(i)+1:].iterrows()])
-            temp_df.to_excel(FILENAME, index=False)
+            temp_df.to_excel(output_file, index=False)
             eta = calculate_eta(start_time, processed_count, len(df))
-            print(f"[ПРОГРЕСС] Промежуточное сохранение: {len(results)} записей в {FILENAME}")
+            print(f"[ПРОГРЕСС] Промежуточное сохранение: {len(results)} записей в {output_file}")
             print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
 
     # Финальное сохранение
     out_df = pd.DataFrame(results)
-    out_df.to_excel(FILENAME, index=False)
+    out_df.to_excel(output_file, index=False)
     total_time = time.time() - start_time
-    print(f"\nГотово! Итог сохранён в {FILENAME}")
+    print(f"\nГотово! Итог сохранён в {output_file}")
     print(f"Всего обработано: {len(results)} компаний")
     print(f"Общее время работы: {total_time/60:.1f} минут")
     print(f"Среднее время на запись: {total_time/len(results):.1f} секунд")
 
 if __name__ == "__main__":
-    main()
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    main(script_dir)

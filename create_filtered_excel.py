@@ -1,15 +1,18 @@
 import pandas as pd
 import re
+import os
 
-def create_filtered_excel():
+def create_filtered_excel(base_dir):
     """
     Создает Excel файл с организациями, у которых:
     - сумма долга больше 100 млн руб
     - ИЛИ в ячейке написано 'Подозрительная сумма (ЧИСЛО)', где ЧИСЛО > 100_000_000
     - ИЛИ в ячейке написано 'Нет данных' И в названии есть МУП/ГУП/ФГУП (без учета регистра)
     """
+    input_file = os.path.join(base_dir, "filtered_rau_companies_with_debts.xlsx")
+    output_file = os.path.join(base_dir, "filtered_companies_large_debts.xlsx")
     try:
-        df = pd.read_excel('filtered_rau_companies_with_debts.xlsx')
+        df = pd.read_excel(input_file)
         print(f"Загружено {len(df)} записей из исходного файла")
         debt_column = 'Сумма долга ФНС'
         name_column = 'Наименование'
@@ -51,13 +54,13 @@ def create_filtered_excel():
         filtered_df = df[final_mask].copy()
 
         print(f"Найдено {len(filtered_df)} записей, соответствующих критериям")
-        output_filename = 'filtered_companies_large_debts.xlsx'
-        filtered_df.to_excel(output_filename, index=False)
-        print(f"Результат сохранен в файл: {output_filename}")
+        filtered_df.to_excel(output_file, index=False)
+        print(f"Результат сохранен в файл: {output_file}")
         # print("\nПервые записи из отфильтрованных данных:")
         # print(filtered_df.head())
     except Exception as e:
         print(f"Ошибка при обработке файла: {e}")
 
 if __name__ == "__main__":
-    create_filtered_excel() 
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    create_filtered_excel(script_dir)

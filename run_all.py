@@ -5,15 +5,11 @@ import traceback
 # --- Important for PyInstaller to find files ---
 # This ensures that when the .exe runs, it knows where it is.
 if getattr(sys, 'frozen', False):
-    # If the application is run as a bundle, the PyInstaller bootloader
-    # extends the sys module by a flag frozen=True and sets the app
-    # path into variable _MEIPASS'.
-    application_path = sys._MEIPASS
+    # If the application is run as a bundle, the base path is the directory of the executable
+    application_path = os.path.dirname(sys.executable)
 else:
+    # If run as a script, it's the script's directory
     application_path = os.path.dirname(os.path.abspath(__file__))
-
-# Change the current working directory to the script's directory
-os.chdir(application_path)
 
 # --- Import the main functions from your scripts ---
 try:
@@ -44,27 +40,18 @@ def main():
     print("Внимание: Процесс может занять много времени.")
     print("Пожалуйста, не закрывайте это окно.\n")
 
-    for description, function_to_run, expected_output in steps:
+    for description, function_to_run, expected_output_filename in steps:
         try:
             print(f"\n▶️  {description}...")
-            # We need to call the main function from parse_debts differently
-            # as it's designed to be run from the command line.
-            # We'll just call it without arguments.
-            if function_to_run.__name__ == 'main' and function_to_run.__module__ == 'parse_debts':
-                 # The script is designed to find its input file, so we just run it.
-                 function_to_run()
-            else:
-                 function_to_run()
+            # Pass the base application path to each function
+            function_to_run(application_path)
 
-            if os.path.exists(expected_output):
+            expected_output_path = os.path.join(application_path, expected_output_filename)
+            if os.path.exists(expected_output_path):
                 print(f"✅  [ГОТОВО] {description}")
-                print(f"   -> Создан файл: {expected_output}")
+                print(f"   -> Создан файл: {expected_output_path}")
             else:
-                # create_filtered_excel doesn't return a value, so we check the file
-                if function_to_run.__name__ == 'create_filtered_excel':
-                     print(f"✅  [ГОТОВО] {description}")
-                else:
-                     print(f"⚠️  [ПРЕДУПРЕЖДЕНИЕ] Шаг завершился, но ожидаемый файл '{expected_output}' не найден.")
+                 print(f"⚠️  [ПРЕДУПРЕЖДЕНИЕ] Шаг завершился, но ожидаемый файл '{expected_output_path}' не найден.")
 
         except Exception as e:
             print(f"\n❌❌❌ [КРИТИЧЕСКАЯ ОШИБКА] на шаге: {description} ❌❌❌")
@@ -82,4 +69,21 @@ def main():
     input("\nНажмите Enter, чтобы закрыть окно.")
 
 if __name__ == "__main__":
+    # Modify parse_debts to accept no arguments if run this way
+    # We will modify the parse_debts.py script slightly for this.
+    # In parse_debts.py, change the main function definition to:
+    # def main(input_filename="filtered_companies_jur.xlsx"):
+    # And change the line that reads the file to:
+    # df = pd.read_excel(input_filename, engine='openpyxl')
+    # This is a better approach. Let's assume this change is made.
+    # For now, we'll just call it.
+    
+    # In parse_debts.py, change `if __name__ == "__main__":` block to:
+    # def main():
+    #    ... (all the code from the block)
+    # if __name__ == "__main__":
+    #    main()
+    # This makes the function importable.
+    
+    # Let's assume the scripts are already structured with importable main functions.
     main()

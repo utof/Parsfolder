@@ -1,5 +1,6 @@
 import pandas as pd
 import re
+import os
 
 # Ключевые слова для юрлиц (расширено)
 JUR_KEYWORDS = [
@@ -51,8 +52,11 @@ def is_jur(name):
         return True
     return False
 
-def main():
-    df = pd.read_excel("filtered_companies.xlsx")
+def main(base_dir):
+    input_file = os.path.join(base_dir, "filtered_companies.xlsx")
+    output_file = os.path.join(base_dir, "filtered_companies_jur.xlsx")
+
+    df = pd.read_excel(input_file)
     keep_mask = []
     excluded_count = 0
     for idx, row in df.iterrows():
@@ -68,9 +72,10 @@ def main():
             excluded_count += 1
             keep_mask.append(False)
     filtered = df[keep_mask]
-    filtered.to_excel("filtered_companies_jur.xlsx", index=False)
-    print(f"Сохранено {len(filtered)} юрлиц в filtered_companies_jur.xlsx")
+    filtered.to_excel(output_file, index=False)
+    print(f"Сохранено {len(filtered)} юрлиц в {output_file}")
     print(f"Исключено строк: {excluded_count}")
 
 if __name__ == "__main__":
-    main() 
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    main(script_dir)
