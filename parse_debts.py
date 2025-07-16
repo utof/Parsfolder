@@ -5,6 +5,8 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
 from bs4 import BeautifulSoup
 import random
 from datetime import datetime, timedelta
@@ -307,7 +309,7 @@ def get_listorg_debt_sum(inn):
     """Парсинг долгов с list-org.com"""
     MAX_WAIT = 30
     chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(options=chrome_options)
+    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
     try:
         url = "https://www.list-org.com"
         driver.get(url)
@@ -425,7 +427,7 @@ def get_companium_debt_sum(inn):
     """Парсинг долгов с companium.ru"""
     MAX_WAIT = 30
     chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(options=chrome_options)
+    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
     try:
         url = "https://companium.ru/"
         driver.get(url)
@@ -555,24 +557,20 @@ def calculate_eta(start_time, processed, total):
     eta_time = datetime.now() + timedelta(seconds=eta_seconds)
     return eta_time.strftime("%H:%M:%S")
 
-if __name__ == "__main__":
+def main(input_filename="filtered_companies_jur.xlsx"):
     # Работаем с файлом с сохраненными данными
-    if len(sys.argv) > 1:
-        INPUT_FILENAME = sys.argv[1]
-    else:
-        INPUT_FILENAME = "filtered_companies_jur.xlsx"
     FILENAME = "filtered_rau_companies_with_debts.xlsx"
     try:
-        df = pd.read_excel(INPUT_FILENAME, engine='openpyxl')
+        df = pd.read_excel(input_filename, engine='openpyxl')
     except Exception as e:
-        print(f"Ошибка при чтении файла {INPUT_FILENAME}: {e}")
+        print(f"Ошибка при чтении файла {input_filename}: {e}")
         print("Пробуем альтернативный способ...")
         try:
-            df = pd.read_excel(INPUT_FILENAME, engine='xlrd')
+            df = pd.read_excel(input_filename, engine='xlrd')
         except Exception as e2:
-            print(f"Ошибка при чтении файла {INPUT_FILENAME}: {e2}")
+            print(f"Ошибка при чтении файла {input_filename}: {e2}")
             exit(1)
-    print(f"Загружено {len(df)} компаний из {INPUT_FILENAME}")
+    print(f"Загружено {len(df)} компаний из {input_filename}")
 
     # Проверяем наличие столбца и переименовываем если нужно
     if "Сумма долгов" in df.columns:
@@ -653,4 +651,7 @@ if __name__ == "__main__":
     print(f"\nГотово! Итог сохранён в {FILENAME}")
     print(f"Всего обработано: {len(results)} компаний")
     print(f"Общее время работы: {total_time/60:.1f} минут")
-    print(f"Среднее время на запись: {total_time/len(results):.1f} секунд") 
+    print(f"Среднее время на запись: {total_time/len(results):.1f} секунд")
+
+if __name__ == "__main__":
+    main()
