@@ -110,6 +110,26 @@ python parse_debts.py
 
 ---
 
+## Как сделать .exe файл?
+введите вот это в консоли (powershell) находясь в папке этого проекта:
+```
+pyinstaller --onefile --name RAU_Parser `
+>> --add-data "logger_setup.py;." `
+>> --add-data "parse_rau.py;." `
+>> --add-data "filter_jur.py;." `
+>> --add-data "parse_debts.py;." `
+>> --add-data "create_filtered_excel.py;." `
+>> --add-data "main.py;." `
+>> pipeline_runner.py
+```
+или это (кажется вот оно да)
+```
+pyinstaller --onefile --clean run_all.py
+```
+честно не помню XD [ ] ПРОВЕРИТЬ
+
+---
+
 ## Часто задаваемые вопросы (FAQ)
 
 **Q: Скрипт завис/сломался, что делать?**

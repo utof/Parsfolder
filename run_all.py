@@ -28,27 +28,41 @@ def main():
     Runs the entire pipeline step-by-step.
     """
     steps = [
-        ("Шаг 1/4: Сбор компаний и ИНН с rau.nalog.gov.ru", run_parse_rau, "filtered_companies.xlsx"),
-        ("Шаг 2/4: Фильтрация только юрлиц", run_filter_jur, "filtered_companies_jur.xlsx"),
-        ("Шаг 3/4: Парсинг долгов", run_parse_debts, "filtered_rau_companies_with_debts.xlsx"),
-        ("Шаг 4/4: Формирование итогового Excel-файла", create_filtered_excel, "filtered_companies_large_debts.xlsx"),
+        ("Сбор компаний и ИНН с rau.nalog.gov.ru", run_parse_rau, "filtered_companies.xlsx"),
+        ("Фильтрация только юрлиц", run_filter_jur, "filtered_companies_jur.xlsx"),
+        ("Парсинг долгов", run_parse_debts, "filtered_rau_companies_with_debts.xlsx"),
+        ("Формирование итогового Excel-файла", create_filtered_excel, "filtered_companies_large_debts.xlsx"),
     ]
 
     print("="*50)
     print("=== ЗАПУСК ПАРСЕРА ДОЛГОВ RAU ===")
     print("="*50)
-    print("Внимание: Процесс может занять много времени.")
+    
+    print("Выберите, с какого шага начать:")
+    print("1. Начать с самого начала (полный цикл)")
+    for i, (description, _, _) in enumerate(steps, 1):
+        if i > 1:
+            print(f"{i}. Начать с шага {i}: {description}")
+    
+    choice = ""
+    while choice not in [str(i) for i in range(1, len(steps) + 1)]:
+        choice = input(f"Введите номер шага (1-{len(steps)}): ")
+
+    start_index = int(choice) - 1
+
+    print("\nВнимание: Процесс может занять много времени.")
     print("Пожалуйста, не закрывайте это окно.\n")
 
-    for description, function_to_run, expected_output_filename in steps:
+    for i in range(start_index, len(steps)):
+        description, function_to_run, expected_output_filename = steps[i]
         try:
-            print(f"\n▶️  {description}...")
+            print(f"\n▶️  Шаг {i+1}/{len(steps)}: {description}...")
             # Pass the base application path to each function
             function_to_run(application_path)
 
             expected_output_path = os.path.join(application_path, expected_output_filename)
             if os.path.exists(expected_output_path):
-                print(f"✅  [ГОТОВО] {description}")
+                print(f"✅  [ГОТОВО] Шаг {i+1}/{len(steps)}: {description}")
                 print(f"   -> Создан файл: {expected_output_path}")
             else:
                  print(f"⚠️  [ПРЕДУПРЕЖДЕНИЕ] Шаг завершился, но ожидаемый файл '{expected_output_path}' не найден.")
@@ -64,7 +78,7 @@ def main():
 
     print("\n\n🎉🎉🎉 === ВСЕ ШАГИ УСПЕШНО ЗАВЕРШЕНЫ! === 🎉🎉🎉")
     print("Итоговый файл с отфильтрованными компаниями:")
-    print(f"--> filtered_companies_large_debts.xlsx <--")
+    print(f"--> {steps[-1][2]} <--")
     print("Он находится в той же папке, где вы запустили программу.")
     input("\nНажмите Enter, чтобы закрыть окно.")
 

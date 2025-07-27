@@ -13,6 +13,10 @@ from datetime import datetime, timedelta
 import sys
 import os
 
+# --- КЭШ: Импортируем наш новый менеджер кэша ---
+from cache_manager import INNCache
+# --- КЭШ: КОНЕЦ ---
+
 # --- Список User-Agent'ов для ротации ---
 USER_AGENTS = [
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
@@ -510,19 +514,20 @@ def get_debt_sum_with_fallback(inn):
     
     # Проверяем результат с companium.ru
     if debt_sum > 0:
+        return debt_sum
         # Если сумма слишком мала (< 100000) или слишком велика (> 1 млрд), пробуем второй источник
-        if debt_sum < 100000 or debt_sum > 1000000000:
-            debt_sum_listorg = get_listorg_debt_sum(inn)
-            if debt_sum_listorg > 0:
-                # Если второй источник тоже подозрительный, возвращаем "Подозрительная сумма"
-                if debt_sum_listorg < 100000 or debt_sum_listorg > 1000000000:
-                    return f"Подозрительная сумма ({debt_sum})"
-                else:
-                    return debt_sum_listorg
-            else:
-                return f"Подозрительная сумма ({debt_sum})"
-        else:
-            return debt_sum
+        # if debt_sum < 100000 or debt_sum > 1000000000:
+        #     debt_sum_listorg = get_listorg_debt_sum(inn)
+        #     if debt_sum_listorg > 0:
+        #         # Если второй источник тоже подозрительный, возвращаем "Подозрительная сумма"
+        #         if debt_sum_listorg < 100000 or debt_sum_listorg > 1000000000:
+        #             return f"Подозрительная сумма ({debt_sum})"
+        #         else:
+        #             return debt_sum_listorg
+        #     else:
+        #         return f"Подозрительная сумма ({debt_sum})"
+        # else:
+        #     return debt_sum
     else:
         # Если на companium.ru ничего не нашли, пробуем list-org.com
         debt_sum_listorg = get_listorg_debt_sum(inn)
@@ -561,6 +566,11 @@ def calculate_eta(start_time, processed, total):
 def main(base_dir):
     input_file = os.path.join(base_dir, "filtered_companies_jur.xlsx")
     output_file = os.path.join(base_dir, "filtered_rau_companies_with_debts.xlsx")
+    
+    # --- КЭШ: Определяем путь к файлу кэша и инициализируем менеджер ---
+    cache_file = os.path.join(base_dir, "inn_cache.json")
+    cache = INNCache(cache_file)
+    # --- КЭШ: КОНЕЦ ---
 
     try:
         df = pd.read_excel(input_file, engine='openpyxl')
@@ -586,65 +596,78 @@ def main(base_dir):
     print(f"Обрабатываем {len(df)} компаний...")
     print(f"Начало работы: {datetime.now().strftime('%H:%M:%S')}")
 
-    for i, row in df.iterrows():
-        inn = str(row["ИНН"])
-        # Нормализуем ИНН: если 9 цифр, добавляем ведущий 0
-        if len(inn) == 9 and inn.isdigit():
-            inn = "0" + inn
-            print(f"\n[{int(i)+1}/{len(df)}] ИНН: {inn} (добавлен ведущий 0)")
-        else:
-            print(f"\n[{int(i)+1}/{len(df)}] ИНН: {inn}")
+    # --- КЭШ: Оборачиваем основной цикл в try...finally для гарантированного сохранения кэша ---
+    try:
+        for i, row in df.iterrows():
+            inn = str(row["ИНН"])
+            # Нормализуем ИНН: если 9 цифр, добавляем ведущий 0
+            if len(inn) == 9 and inn.isdigit():
+                inn = "0" + inn
+                print(f"\n[{int(i)+1}/{len(df)}] ИНН: {inn} (добавлен ведущий 0)")
+            else:
+                print(f"\n[{int(i)+1}/{len(df)}] ИНН: {inn}")
 
-        # Если сумма уже есть и валидная — пропускаем парсинг
-        debt = row.get("Сумма долга ФНС", None)
-        if (isinstance(debt, (int, float)) and 100000 <= debt <= 1000000000) or debt == "Нет данных":
-            results.append(row.to_dict())
-            processed_count += 1
-            continue
-        elif isinstance(debt, (int, float)) and (debt < 100000 or debt > 1000000000):
-            print(f"[{inn}] Подозрительная сумма ({debt})")
+            # --- КЭШ: ИЗМЕНЕННАЯ ЛОГИКА ---
+            # Сначала проверяем кэш.
+            cached_data = cache.get(inn)
+            if cached_data:
+                # Если данные в кэше, мы используем ВЕСЬ сохраненный объект.
+                # Это гарантирует, что все столбцы (Номер дела, Регион и т.д.) берутся из кэша.
+                print(f"[{inn}] Найдено в кэше. Используем сохраненные данные.")
+                results.append(cached_data)
+                processed_count += 1
+                continue # Переходим к следующей компании
+            # --- КЭШ: КОНЕЦ ИЗМЕНЕННОЙ ЛОГИКИ ---
+
+            # Если в кэше нет, запускаем полный парсинг
+            print(f"[{inn}] В кэше не найдено. Запускаем парсинг...")
+
+            try:
+                debt = get_debt_sum_with_fallback(inn)
+            except Exception as e:
+                print(f"[{inn}] Ошибка: {e}")
+                debt = "Ошибка"
+
+            # Создаем итоговый словарь для этой компании
             result = row.to_dict()
-            result["Сумма долга ФНС"] = f"Подозрительная сумма ({debt})"
+            result["Сумма долга ФНС"] = debt
+            
+            # --- КЭШ: ИЗМЕНЕННАЯ ЛОГИКА ---
+            # Обновляем кэш, сохраняя ВЕСЬ итоговый словарь.
+            cache.update(inn, result)
+            # --- КЭШ: КОНЕЦ ИЗМЕНЕННОЙ ЛОГИКИ ---
+
             results.append(result)
             processed_count += 1
-            continue
-        elif isinstance(debt, str) and "Заблокировано reCAPTCHA" in debt:
-            print(f"[{inn}] Перепроверка: {debt}")
-        else:
-            print(f"[{inn}] Парсим...")
 
-        # Парсим только если нет валидной суммы
-        try:
-            debt = get_debt_sum_with_fallback(inn)
-        except Exception as e:
-            print(f"[{inn}] Ошибка: {e}")
-            debt = "Ошибка"
+            # Отображаем записанные данные
+            formatted_debt = format_debt_sum(debt)
+            print(f"[{inn}] Записано в Excel: {formatted_debt}")
 
-        result = row.to_dict()
-        result["Сумма долга ФНС"] = debt
-        results.append(result)
-        processed_count += 1
-
-        # Отображаем записанные данные
-        formatted_debt = format_debt_sum(debt)
-        print(f"[{inn}] Записано в Excel: {formatted_debt}")
-
-        # Сохраняем прогресс прямо в основной файл каждые 3 записи
-        if processed_count % 3 == 0 and processed_count > 0:
-            temp_df = pd.DataFrame(results + [r for _, r in df.iloc[int(i)+1:].iterrows()])
-            temp_df.to_excel(output_file, index=False)
-            eta = calculate_eta(start_time, processed_count, len(df))
-            print(f"[ПРОГРЕСС] Сохранено {len(results)} записей в {output_file}")
-            print(f"[ПРОГРЕСС] Обработано: {processed_count}/{len(df)} ({processed_count/len(df)*100:.1f}%)")
-            print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
-        
-        # Также сохраняем каждые 50 записей для безопасности
-        if processed_count % 50 == 0 and processed_count > 0:
-            temp_df = pd.DataFrame(results + [r for _, r in df.iloc[int(i)+1:].iterrows()])
-            temp_df.to_excel(output_file, index=False)
-            eta = calculate_eta(start_time, processed_count, len(df))
-            print(f"[ПРОГРЕСС] Промежуточное сохранение: {len(results)} записей в {output_file}")
-            print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
+            # Сохраняем прогресс прямо в основной файл каждые 3 записи
+            if processed_count % 3 == 0 and processed_count > 0:
+                # Собираем DataFrame из уже обработанных результатов и оставшихся строк
+                remaining_rows = [r.to_dict() for _, r in df.iloc[int(i)+1:].iterrows()]
+                temp_df = pd.DataFrame(results + remaining_rows)
+                temp_df.to_excel(output_file, index=False)
+                eta = calculate_eta(start_time, processed_count, len(df))
+                print(f"[ПРОГРЕСС] Сохранено {len(results)} записей в {output_file}")
+                print(f"[ПРОГРЕСС] Обработано: {processed_count}/{len(df)} ({processed_count/len(df)*100:.1f}%)")
+                print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
+            
+            # Также сохраняем каждые 50 записей для безопасности
+            if processed_count % 50 == 0 and processed_count > 0:
+                remaining_rows = [r.to_dict() for _, r in df.iloc[int(i)+1:].iterrows()]
+                temp_df = pd.DataFrame(results + remaining_rows)
+                temp_df.to_excel(output_file, index=False)
+                eta = calculate_eta(start_time, processed_count, len(df))
+                print(f"[ПРОГРЕСС] Промежуточное сохранение: {len(results)} записей в {output_file}")
+                print(f"[ПРОГРЕСС] Ожидаемое окончание: {eta}")
+    finally:
+        # --- КЭШ: Гарантированно сохраняем кэш при выходе из цикла (успешном или по ошибке) ---
+        print("\n[КЭШ] Сохранение данных кэша на диск...")
+        cache.save_cache()
+        # --- КЭШ: КОНЕЦ ---
 
     # Финальное сохранение
     out_df = pd.DataFrame(results)
@@ -652,9 +675,14 @@ def main(base_dir):
     total_time = time.time() - start_time
     print(f"\nГотово! Итог сохранён в {output_file}")
     print(f"Всего обработано: {len(results)} компаний")
-    print(f"Общее время работы: {total_time/60:.1f} минут")
-    print(f"Среднее время на запись: {total_time/len(results):.1f} секунд")
+    if len(results) > 0:
+        print(f"Общее время работы: {total_time/60:.1f} минут")
+        print(f"Среднее время на запись: {total_time/len(results):.1f} секунд")
 
 if __name__ == "__main__":
-    script_dir = os.path.dirname(os.path.abspath(__file__))
+    # --- КЭШ: Убедимся, что base_dir определяется правильно для PyInstaller ---
+    if getattr(sys, 'frozen', False):
+        script_dir = os.path.dirname(sys.executable)
+    else:
+        script_dir = os.path.dirname(os.path.abspath(__file__))
     main(script_dir)
