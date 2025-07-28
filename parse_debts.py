@@ -310,11 +310,15 @@ def _parse_table_bs4(page_source):
     except Exception:
         return 0
 
-def get_listorg_debt_sum(inn):
+def get_listorg_debt_sum(inn, driver=None):
     """Парсинг долгов с list-org.com"""
     MAX_WAIT = 30
-    chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+    close_driver = False
+    if driver is None:
+        chrome_options = get_chrome_options_with_proxy()
+        driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+        close_driver = True
+    
     try:
         url = "https://www.list-org.com"
         driver.get(url)
@@ -426,13 +430,18 @@ def get_listorg_debt_sum(inn):
         print(f"  [list-org] ИНН {inn}: Данные не найдены")
         return 0
     finally:
-        driver.quit()
+        if close_driver:
+            driver.quit()
 
-def get_companium_debt_sum(inn):
+def get_companium_debt_sum(inn, driver=None):
     """Парсинг долгов с companium.ru"""
     MAX_WAIT = 30
-    chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+    close_driver = False
+    if driver is None:
+        chrome_options = get_chrome_options_with_proxy()
+        driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+        close_driver = True
+    
     try:
         url = "https://companium.ru/"
         driver.get(url)
@@ -505,19 +514,20 @@ def get_companium_debt_sum(inn):
             return 0
             
     finally:
-        driver.quit()
+        if close_driver:
+            driver.quit()
 
-def get_debt_sum_with_fallback(inn):
+def get_debt_sum_with_fallback(inn, driver=None):
     """Получение суммы долга с fallback на второй источник"""
     # Сначала пробуем companium.ru
-    debt_sum = get_companium_debt_sum(inn)
+    debt_sum = get_companium_debt_sum(inn, driver)
     
     # Проверяем результат с companium.ru
     if debt_sum > 0:
         return debt_sum
         # Если сумма слишком мала (< 100000) или слишком велика (> 1 млрд), пробуем второй источник
         # if debt_sum < 100000 or debt_sum > 1000000000:
-        #     debt_sum_listorg = get_listorg_debt_sum(inn)
+        #     debt_sum_listorg = get_listorg_debt_sum(inn, driver)
         #     if debt_sum_listorg > 0:
         #         # Если второй источник тоже подозрительный, возвращаем "Подозрительная сумма"
         #         if debt_sum_listorg < 100000 or debt_sum_listorg > 1000000000:
@@ -530,7 +540,7 @@ def get_debt_sum_with_fallback(inn):
         #     return debt_sum
     else:
         # Если на companium.ru ничего не нашли, пробуем list-org.com
-        debt_sum_listorg = get_listorg_debt_sum(inn)
+        debt_sum_listorg = get_listorg_debt_sum(inn, driver)
         if debt_sum_listorg > 0:
             return debt_sum_listorg
         else:
@@ -596,6 +606,12 @@ def main(base_dir):
     print(f"Обрабатываем {len(df)} компаний...")
     print(f"Начало работы: {datetime.now().strftime('%H:%M:%S')}")
 
+    # Создаем один экземпляр браузера для всего процесса
+    print("Создаем экземпляр браузера...")
+    chrome_options = get_chrome_options_with_proxy()
+    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
+    print("Браузер создан успешно!")
+
     # --- КЭШ: Оборачиваем основной цикл в try...finally для гарантированного сохранения кэша ---
     try:
         for i, row in df.iterrows():
@@ -623,7 +639,7 @@ def main(base_dir):
             print(f"[{inn}] В кэше не найдено. Запускаем парсинг...")
 
             try:
-                debt = get_debt_sum_with_fallback(inn)
+                debt = get_debt_sum_with_fallback(inn, driver)
             except Exception as e:
                 print(f"[{inn}] Ошибка: {e}")
                 debt = "Ошибка"
@@ -668,6 +684,11 @@ def main(base_dir):
         print("\n[КЭШ] Сохранение данных кэша на диск...")
         cache.save_cache()
         # --- КЭШ: КОНЕЦ ---
+        
+        # Закрываем браузер
+        print("\nЗакрываем браузер...")
+        driver.quit()
+        print("Браузер закрыт!")
 
     # Финальное сохранение
     out_df = pd.DataFrame(results)
