@@ -12,6 +12,8 @@ from selenium.webdriver.common.by import By
 import time
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.webdriver.chrome.service import Service as ChromeService
+from webdriver_manager.chrome import ChromeDriverManager
 import selenium.common.exceptions
 import re
 import random
@@ -27,7 +29,7 @@ from webdriver_manager.chrome import ChromeDriverManager
 
 # Ключевые слова для исключения регионов
 EXCLUDE_REGIONS = [
-    "Ханты-Мансий", "Ямало-Ненец", "Ненецк", "Алтайский", "Кемеров", "Архангел", "Иркут", "Коми"
+    "Ханты-Мансий", "Ямало-Ненец", "Ненецк", "Алтайский", "Кемеров", "Архангел", "Иркут", "Коми", "Краснояр", "Забайкал", "Хабаровск", "Дагест", "Чечен", "Адыг", "Ингуш", "Кабардин", "Карачаево", "Северная Осет", "Тыва", "Амурск", "Магаданск", "Сахалин", "Еврейск", "Чукот", "Байконур", "Камчат", "Приморск" 
 ]
 
 PROXIES = [
@@ -202,12 +204,7 @@ chrome.webRequest.onAuthRequired.addListener(
         chrome_options.add_experimental_option("excludeSwitches", ["enable-automation"])
         chrome_options.add_experimental_option('useAutomationExtension', False)
         chrome_options.add_argument("--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
-        
-        # --- MODIFIED: Use webdriver-manager ---
-        print("Setting up ChromeDriver...")
         driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-        # -----------------------------------------
-
         driver.get(self.base_url)
 
         # 1. Ждём появления хотя бы одной карточки (без клика по "Найти")
@@ -380,10 +377,7 @@ chrome.webRequest.onAuthRequired.addListener(
         if driver is None:
             # Используем Chrome вместо Firefox
             chrome_options = self.get_chrome_options_with_proxy()
-            # --- MODIFIED: Use webdriver-manager ---
-            print("Setting up ChromeDriver for list-org...")
             driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-            # -----------------------------------------
             close_driver = True
         
         try:
@@ -1208,11 +1202,7 @@ chrome.webRequest.onAuthRequired.addListener(
         # 3. Извлекаем долги для всех компаний
         print("Извлекаем долги для всех компаний...")
         chrome_options = self.get_chrome_options_with_proxy()
-        
-        # --- MODIFIED: Use webdriver-manager ---
-        print("Setting up ChromeDriver...")
         driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-        # -----------------------------------------
         
         try:
             blocked_companies = []  # Список заблокированных компаний
@@ -1273,11 +1263,7 @@ chrome.webRequest.onAuthRequired.addListener(
     def test_listorg_text(self, inn):
         """Тестовая функция для проверки извлечения текста"""
         chrome_options = self.get_chrome_options_with_proxy()
-        
-        # --- MODIFIED: Use webdriver-manager ---
-        print("Setting up ChromeDriver for test...")
         driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-        # -----------------------------------------
         
         try:
             result = self.get_listorg_text(inn, driver)
