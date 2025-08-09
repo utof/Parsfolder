@@ -1,6 +1,7 @@
 import pandas as pd
 import numpy as np
 from datetime import datetime
+import os
 import json # For the mock function
 
 # --- Configuration ---
@@ -26,31 +27,31 @@ FINANCIAL_COLS = [COL_REVENUE_MAX, COL_ASSETS_MAX, COL_REVENUE_LAST, COL_ASSETS_
 # --- Placeholder for your external function ---
 # This function simulates the behavior of your `run(inn)` function.
 # Replace this with the actual import: `from your_module import run`
-def run(inn: str) -> dict:
-    """
-    This is a mock of your external `run(inn)` function.
-    It returns sample financial data based on the INN.
-    """
-    # Sample data to simulate different scenarios
-    sample_data = {
-        "7707083893": { # Sberbank - Good data
-            "Выручка": {"2024": "3500000", "2023": "3100000", "2022": "2800000", "2021": "2500000"},
-            "Основные средства": {"2024": "500000", "2023": "480000", "2022": "450000", "2021": "420000"}
-        },
-        "7706664260": { # A company with sparse data
-            "Выручка": {"2024": "101608", "2023": "", "2022": "24755"},
-            "Основные средства": {"2024": "13333", "2023": "", "2022": "0"}
-        },
-        "7728029110": { # A company with only one year of data
-             "Выручка": {"2023": "94208"}, "Основные средства": {}
-        },
-        "1234567890": { # A company with very old data
-            "Выручка": {"2020": "50000"}, "Основные средства": {"2020": "1000"}
-        },
-        "0987654321": {} # A company with no data at all
-    }
-    # Return data for the given INN, or an empty dict if not found
-    return sample_data.get(inn, {})
+# def run(inn: str) -> dict:
+#     """
+#     This is a mock of your external `run(inn)` function.
+#     It returns sample financial data based on the INN.
+#     """
+#     # Sample data to simulate different scenarios
+#     sample_data = {
+#         "7707083893": { # Sberbank - Good data
+#             "Выручка": {"2024": "3500000", "2023": "3100000", "2022": "2800000", "2021": "2500000"},
+#             "Основные средства": {"2024": "500000", "2023": "480000", "2022": "450000", "2021": "420000"}
+#         },
+#         "7706664260": { # A company with sparse data
+#             "Выручка": {"2024": "101608", "2023": "", "2022": "24755"},
+#             "Основные средства": {"2024": "13333", "2023": "", "2022": "0"}
+#         },
+#         "7728029110": { # A company with only one year of data
+#              "Выручка": {"2023": "94208"}, "Основные средства": {}
+#         },
+#         "1234567890": { # A company with very old data
+#             "Выручка": {"2020": "50000"}, "Основные средства": {"2020": "1000"}
+#         },
+#         "0987654321": {} # A company with no data at all
+#     }
+#     # Return data for the given INN, or an empty dict if not found
+#     return sample_data.get(inn, {})
 
 
 # --- Core Logic ---
@@ -95,45 +96,49 @@ def process_financial_json(financial_json: dict) -> pd.Series:
     # Find all years that have *any* valid data (revenue or assets)
     reported_years = set(revenue_series.dropna().index) | set(assets_series.dropna().index)
     
-    last_report_year = "до 2021 года"
     if reported_years:
         last_report_year = max(reported_years)
-
-    comment = ""
-    if len(reported_years) < 2:
-        comment = "сдавалась менее 2 раз"
+        if len(reported_years) < 2:
+            comment = "сдавалась менее 2 раз"
+        else:
+            comment = ""
+    else:
+        last_report_year = "до 2021 года"
+        comment = ""
         
     # --- Return calculated data as a Series ---
     return pd.Series({
         COL_REVENUE_MAX: revenue_max,
         COL_ASSETS_MAX: assets_max,
-        COL_REVENUE_LAST: revenue_last,
-        COL_ASSETS_LAST: assets_last,
+        # COL_REVENUE_LAST: revenue_last,
+        # COL_ASSETS_LAST: assets_last,
         COL_LAST_REPORT_YEAR: last_report_year,
-        COL_COMMENT: comment
+        # COL_COMMENT: comment
     })
 
 # --- Main Execution ---
 
-def main():
+def main(script_dir):
     """
     Main function to run the entire ETL process.
     """
+    input_csv = os.path.join(script_dir, 'filtered_companies_large_debts.xlsx')
+    output_filename = os.path.join(script_dir, 'data_with_finances.xlsx')
     # 1. Load Data
     # Assuming the input file is 'input.csv' and has columns 'ИНН' and 'Регион'
     try:
         # Create a dummy CSV for demonstration purposes
-        dummy_df = pd.DataFrame({
-            'ИНН': ["7707083893", "7706664260", "7728029110", "1234567890", "0987654321", "5029069967"],
-            'Название компании': ["ПАО СБЕРБАНК", "ООО КОМПАНИЯ 1", "АО КОМПАНИЯ 2", "СТАРАЯ КОМПАНИЯ", "НЕТ ДАННЫХ", "КОМПАНИЯ ИЗ МО"],
-            'Регион': ["Москва", "Москва", "Санкт-Петербург", "Москва", "Новосибирск", "Московская область"]
-        })
-        dummy_df.to_csv('input.csv', index=False)
-        
-        df = pd.read_csv('input.csv', dtype={'ИНН': str})
-        print(f"Loaded {len(df)} rows from input.csv")
+        # dummy_df = pd.DataFrame({
+        #     'ИНН': ["7707083893", "7706664260", "7728029110", "1234567890", "0987654321", "5029069967"],
+        #     'Название компании': ["ПАО СБЕРБАНК", "ООО КОМПАНИЯ 1", "АО КОМПАНИЯ 2", "СТАРАЯ КОМПАНИЯ", "НЕТ ДАННЫХ", "КОМПАНИЯ ИЗ МО"],
+        #     'Регион': ["Москва", "Москва", "Санкт-Петербург", "Москва", "Новосибирск", "Московская область"]
+        # })
+        # dummy_df.to_csv('input.csv', index=False)
+
+        df = pd.read_excel(input_csv, dtype={'ИНН': str})
+        print(f"Loaded {len(df)} rows from {input_csv}")
     except FileNotFoundError:
-        print("Error: 'input.csv' not found. Please create it with an 'ИНН' column.")
+        print(f"Error: '{input_csv}' not found. Please create it with an 'ИНН' column.")
         return
 
     # 2. Process Data
@@ -172,10 +177,10 @@ def main():
     df.drop(columns='is_moscow_region', inplace=True)
 
     # 5. Save Results
-    output_filename = 'output_processed.csv'
-    df.to_csv(output_filename, index=False, float_format='%.0f') # Save floats as integers
+    df.to_excel(output_filename, index=False, float_format='%.0f')  # Save floats as integers
     print(f"Successfully saved processed data to '{output_filename}'")
 
 
 if __name__ == '__main__':
-    main()
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    main(script_dir)
