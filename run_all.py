@@ -16,6 +16,7 @@ try:
     from parse_rau import main as run_parse_rau
     from filter_jur import main as run_filter_jur
     from parse_debts import main as run_parse_debts
+    from parse_finances.main import main as run_parse_financial_data
     from create_filtered_excel import create_filtered_excel
 except ImportError as e:
     print(f"Fatal Error: Could not import a required script module.")
@@ -32,6 +33,7 @@ def main():
         ("Фильтрация только юрлиц", run_filter_jur, "filtered_companies_jur.xlsx"),
         ("Парсинг долгов", run_parse_debts, "filtered_rau_companies_with_debts.xlsx"),
         ("Формирование итогового Excel-файла", create_filtered_excel, "filtered_companies_large_debts.xlsx"),
+        ("Парсинг финансовых данных", run_parse_financial_data, "filtered_companies_with_financial_data.xlsx"),
     ]
 
     print("="*50)

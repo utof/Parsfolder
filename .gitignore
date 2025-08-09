@@ -5,4 +5,8 @@ __pycache__
 build
 .clineignore
 *.md
+!README.md
 *.xlsx
+debug
+inn_cache.json
+.env
