@@ -3,6 +3,7 @@ import numpy as np
 from datetime import datetime
 import os
 import json # For the mock function
+from playwright_scraper import Scraper # Import the scraper
 
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
@@ -11,7 +12,7 @@ import json # For the mock function
 # The task states "max 4 years". As of today, the last full reporting year is 2024.
 # So we consider years 2024, 2023, 2022, 2021.
 CURRENT_YEAR = datetime.now().year
-LAST_REPORTING_YEAR = CURRENT_YEAR - 1 
+LAST_REPORTING_YEAR = CURRENT_YEAR - 1
 REPORTING_YEARS = [str(year) for year in range(LAST_REPORTING_YEAR, LAST_REPORTING_YEAR - 4, -1)] # e.g., ['2024', '2023', '2022', '2021']
 
 # Define the names for the new columns to be created.
@@ -24,36 +25,6 @@ COL_LAST_REPORT_YEAR = 'Последняя отчетность'
 COL_COMMENT = 'Комментарий'
 FINANCIAL_COLS = [COL_REVENUE_MAX, COL_ASSETS_MAX, COL_REVENUE_LAST, COL_ASSETS_LAST]
 
-# --- Placeholder for your external function ---
-# This function simulates the behavior of your `run(inn)` function.
-# Replace this with the actual import: `from your_module import run`
-# def run(inn: str) -> dict:
-#     """
-#     This is a mock of your external `run(inn)` function.
-#     It returns sample financial data based on the INN.
-#     """
-#     # Sample data to simulate different scenarios
-#     sample_data = {
-#         "7707083893": { # Sberbank - Good data
-#             "Выручка": {"2024": "3500000", "2023": "3100000", "2022": "2800000", "2021": "2500000"},
-#             "Основные средства": {"2024": "500000", "2023": "480000", "2022": "450000", "2021": "420000"}
-#         },
-#         "7706664260": { # A company with sparse data
-#             "Выручка": {"2024": "101608", "2023": "", "2022": "24755"},
-#             "Основные средства": {"2024": "13333", "2023": "", "2022": "0"}
-#         },
-#         "7728029110": { # A company with only one year of data
-#              "Выручка": {"2023": "94208"}, "Основные средства": {}
-#         },
-#         "1234567890": { # A company with very old data
-#             "Выручка": {"2020": "50000"}, "Основные средства": {"2020": "1000"}
-#         },
-#         "0987654321": {} # A company with no data at all
-#     }
-#     # Return data for the given INN, or an empty dict if not found
-#     return sample_data.get(inn, {})
-
-
 # --- Core Logic ---
 
 def safe_to_numeric(series: pd.Series) -> pd.Series:
@@ -65,7 +36,7 @@ def safe_to_numeric(series: pd.Series) -> pd.Series:
 
 def process_financial_json(financial_json: dict) -> pd.Series:
     """
-    Processes the JSON output from `run(inn)` and calculates all required fields.
+    Processes the JSON output from the scraper and calculates all required fields.
 
     Args:
         financial_json: A dictionary with financial data.
@@ -95,25 +66,25 @@ def process_financial_json(financial_json: dict) -> pd.Series:
     # --- Reporting Year and Comments Logic ---
     # Find all years that have *any* valid data (revenue or assets)
     reported_years = set(revenue_series.dropna().index) | set(assets_series.dropna().index)
-    
+
+    last_report_year = "до 2021 года" # Default value
+    comment = "сдавалась менее 2 раз" # Default value
+
     if reported_years:
         last_report_year = max(reported_years)
-        if len(reported_years) < 2:
-            comment = "сдавалась менее 2 раз"
-        else:
-            comment = ""
-    else:
-        last_report_year = "до 2021 года"
-        comment = ""
-        
+        if len(reported_years) >= 2:
+            comment = "" # Condition met, clear comment
+        # If len < 2, the default comment "сдавалась менее 2 раз" is kept
+    # If no reported years, both defaults are used.
+
     # --- Return calculated data as a Series ---
     return pd.Series({
         COL_REVENUE_MAX: revenue_max,
         COL_ASSETS_MAX: assets_max,
-        # COL_REVENUE_LAST: revenue_last,
-        # COL_ASSETS_LAST: assets_last,
+        COL_REVENUE_LAST: revenue_last,
+        COL_ASSETS_LAST: assets_last,
         COL_LAST_REPORT_YEAR: last_report_year,
-        # COL_COMMENT: comment
+        COL_COMMENT: comment
     })
 
 # --- Main Execution ---
@@ -142,11 +113,20 @@ def main(script_dir):
         return
 
     # 2. Process Data
-    # Apply the `run` function and then the `process_financial_json` function to each row
+    # Apply the scraper and then the `process_financial_json` function to each row
     print("Processing financial data for each INN...")
-    # The 'apply' function iterates through each row and builds a new DataFrame from the results
-    financial_df = df['ИНН'].apply(run).apply(process_financial_json)
-    
+    # Instantiate the scraper once to use the same browser session
+    scraper = Scraper(headless=False)
+    financial_results = []
+    for inn in df['ИНН']:
+        # The 'run' function is replaced by the scraper call
+        financial_json = scraper.get_financial_data_for_inn(inn)
+        financial_results.append(financial_json)
+    scraper.close() # Close the browser when done
+
+    # Process the collected JSON data
+    financial_df = pd.DataFrame(financial_results).apply(process_financial_json, axis=1)
+
     # Join the new financial data back to the original DataFrame
     df = df.join(financial_df)
     print("Data processing complete.")
