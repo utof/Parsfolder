@@ -89,12 +89,12 @@ def process_financial_json(financial_json: dict) -> pd.Series:
 
 # --- Main Execution ---
 
-def main(script_dir):
+def main(base_dir):
     """
     Main function to run the entire ETL process.
     """
-    input_csv = os.path.join(script_dir, 'filtered_companies_large_debts.xlsx')
-    output_filename = os.path.join(script_dir, 'data_with_finances.xlsx')
+    input_csv = os.path.join(base_dir, 'filtered_companies_large_debts.xlsx')
+    output_filename = os.path.join(base_dir, 'filtered_companies_with_financial_data.xlsx')
     # 1. Load Data
     # Assuming the input file is 'input.csv' and has columns 'ИНН' and 'Регион'
     try:
@@ -162,5 +162,8 @@ def main(script_dir):
 
 
 if __name__ == '__main__':
+    # When run directly, assume the script is in a subfolder of the main project directory.
+    # The parent directory contains the data files.
     script_dir = os.path.dirname(os.path.abspath(__file__))
-    main(script_dir)
+    parent_dir = os.path.dirname(script_dir)
+    main(parent_dir)
