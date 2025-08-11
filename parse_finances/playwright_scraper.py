@@ -1,5 +1,5 @@
-from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
-from finances_parser import parse_financial_data
+from patchright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+from finances_parser import handle_captcha, parse_financial_data
 
 class Scraper:
     """
@@ -27,6 +27,7 @@ class Scraper:
         print(f"Processing INN: {inn}")
         try:
             self.page.goto(f"https://www.list-org.com/search?val={inn}", wait_until='domcontentloaded')
+            handle_captcha(self.page)
 
             if self.page.locator("p:has-text('Найдено 0 организаций')").count() > 0:
                 print(f"INN {inn}: Found 0 organizations.")
@@ -35,7 +36,8 @@ class Scraper:
             link = self.page.locator("a[href*='/company/']").first
             link.wait_for(timeout=5000)
             link.click()
-            
+            self.page.wait_for_load_state('domcontentloaded')
+            handle_captcha(self.page)
             self.page.wait_for_url("**/company/**", wait_until='domcontentloaded', timeout=10000)
             
             # Use the imported parsing function
