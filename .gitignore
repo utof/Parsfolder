@@ -10,3 +10,4 @@ build
 debug
 inn_cache.json
 .env
+datadir

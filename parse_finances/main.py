@@ -3,7 +3,7 @@ import numpy as np
 from datetime import datetime
 import os
 import json # For the mock function
-from playwright_scraper import Scraper # Import the scraper
+from .playwright_scraper import Scraper # Import the scraper
 
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
@@ -122,6 +122,9 @@ def main(base_dir):
         # The 'run' function is replaced by the scraper call
         financial_json = scraper.get_financial_data_for_inn(inn)
         financial_results.append(financial_json)
+        # Save the current state of financial_results to JSON after each row
+        with open(os.path.join(base_dir, "financial_data.json"), "w", encoding="utf-8") as f:
+            json.dump(financial_results, f, ensure_ascii=False, indent=2)
     scraper.close() # Close the browser when done
 
     # Process the collected JSON data

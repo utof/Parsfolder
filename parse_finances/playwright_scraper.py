@@ -1,5 +1,5 @@
 from patchright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
-from finances_parser import handle_captcha, parse_financial_data
+from .finances_parser import handle_captcha, parse_financial_data
 
 class Scraper:
     """
@@ -10,7 +10,7 @@ class Scraper:
         Initializes the Scraper, starts Playwright, and launches the browser.
         """
         self.playwright = sync_playwright().start()
-        self.browser = self.playwright.chromium.launch(headless=headless)
+        self.browser = self.playwright.chromium.launch_persistent_context(headless=headless, channel="chrome", user_data_dir="datadir")
         self.page = self.browser.new_page()
         print("Browser and page initialized.")
 
