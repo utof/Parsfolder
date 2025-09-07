@@ -4,6 +4,7 @@ from datetime import datetime
 import os
 import json # For the mock function
 from .playwright_scraper import Scraper # Import the scraper
+import time
 
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
@@ -26,6 +27,20 @@ COL_COMMENT = 'Комментарий'
 FINANCIAL_COLS = [COL_REVENUE_MAX, COL_ASSETS_MAX, COL_REVENUE_LAST, COL_ASSETS_LAST]
 
 # --- Core Logic ---
+def get_financial_from_dump(base_dir: str, index: int):
+    """
+    Read 'financial_data.json' and return the entry at given index.
+    Returns {} if out of range or file missing.
+    """
+    path = os.path.join(base_dir, "financial_data.json")
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if isinstance(data, list) and 0 <= index < len(data):
+            return data[index]
+        return {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        return {}
 
 def safe_to_numeric(series: pd.Series) -> pd.Series:
     """
@@ -34,57 +49,63 @@ def safe_to_numeric(series: pd.Series) -> pd.Series:
     """
     return pd.to_numeric(series, errors='coerce')
 
-def process_financial_json(financial_json: dict) -> pd.Series:
+from collections.abc import Mapping
+
+def _as_year_dict(value):
     """
-    Processes the JSON output from the scraper and calculates all required fields.
-
-    Args:
-        financial_json: A dictionary with financial data.
-
-    Returns:
-        A pandas Series containing the calculated values for the new columns.
+    Normalize possible shapes:
+    - dict of years: {"2024": "123", ...}
+    - nested dict:   {"values": {"2024": "123", ...}}
+    - anything else (float/NaN/None): -> {}
     """
-    revenue_data = financial_json.get('Выручка', {})
-    assets_data = financial_json.get('Основные средства', {})
+    if isinstance(value, Mapping):
+        if "values" in value and isinstance(value["values"], Mapping):
+            return value["values"]
+        return value
+    # treat scalars/NaN as no data
+    return {}
 
-    # Create Series from the data for the relevant years, converting to numbers
-    revenue_series = safe_to_numeric(pd.Series({year: revenue_data.get(year) for year in REPORTING_YEARS}))
-    assets_series = safe_to_numeric(pd.Series({year: assets_data.get(year) for year in REPORTING_YEARS}))
+def process_financial_json(financial_json) -> pd.Series:
+    # Note: when called via DataFrame.apply(axis=1), financial_json is a Series.
+    # Series.get(...) works like dict.get(...), so this is fine.
+    revenue_raw = financial_json.get('Выручка', {})
+    assets_raw  = financial_json.get('Основные средства', {})
 
-    # --- Calculations ---
-    # Multiply by 1000 as required. If a value is NaN, it remains NaN.
+    revenue_data = _as_year_dict(revenue_raw)
+    assets_data  = _as_year_dict(assets_raw)
+
+    # Build series for the target years, coercing to numbers
+    revenue_series = safe_to_numeric(pd.Series({y: revenue_data.get(y) for y in REPORTING_YEARS}))
+    assets_series  = safe_to_numeric(pd.Series({y: assets_data.get(y)  for y in REPORTING_YEARS}))
+
+    # Calculations (×1000 as required)
     revenue_max = revenue_series.max() * 1000
-    assets_max = assets_series.max() * 1000
+    assets_max  = assets_series.max()  * 1000
 
-    # Find the most recent year with available data
-    last_valid_revenue_year = revenue_series.last_valid_index()
-    last_valid_assets_year = assets_series.last_valid_index()
+    # Most recent year with data:
+    # Because REPORTING_YEARS is in descending order, use first_valid_index()
+    last_valid_revenue_year = revenue_series.first_valid_index()
+    last_valid_assets_year  = assets_series.first_valid_index()
 
     revenue_last = revenue_series.get(last_valid_revenue_year) * 1000 if last_valid_revenue_year else np.nan
-    assets_last = assets_series.get(last_valid_assets_year) * 1000 if last_valid_assets_year else np.nan
+    assets_last  = assets_series.get(last_valid_assets_year)  * 1000 if last_valid_assets_year  else np.nan
 
-    # --- Reporting Year and Comments Logic ---
-    # Find all years that have *any* valid data (revenue or assets)
+    # Reporting year & comment
     reported_years = set(revenue_series.dropna().index) | set(assets_series.dropna().index)
-
-    last_report_year = "до 2021 года" # Default value
-    comment = "сдавалась менее 2 раз" # Default value
-
+    last_report_year = "до 2021 года"
+    comment = "сдавалась менее 2 раз"
     if reported_years:
-        last_report_year = max(reported_years)
+        last_report_year = max(reported_years)  # string compare is fine because all are 'YYYY'
         if len(reported_years) >= 2:
-            comment = "" # Condition met, clear comment
-        # If len < 2, the default comment "сдавалась менее 2 раз" is kept
-    # If no reported years, both defaults are used.
+            comment = ""
 
-    # --- Return calculated data as a Series ---
     return pd.Series({
-        COL_REVENUE_MAX: revenue_max,
-        COL_ASSETS_MAX: assets_max,
+        COL_REVENUE_MAX:  revenue_max,
+        COL_ASSETS_MAX:   assets_max,
         COL_REVENUE_LAST: revenue_last,
-        COL_ASSETS_LAST: assets_last,
+        COL_ASSETS_LAST:  assets_last,
         COL_LAST_REPORT_YEAR: last_report_year,
-        COL_COMMENT: comment
+        COL_COMMENT:      comment
     })
 
 # --- Main Execution ---
@@ -118,11 +139,24 @@ def main(base_dir):
     # Instantiate the scraper once to use the same browser session
     scraper = Scraper(headless=False)
     financial_results = []
-    for inn in df['ИНН']:
-        # The 'run' function is replaced by the scraper call
-        financial_json = scraper.get_financial_data_for_inn(inn)
-        financial_results.append(financial_json)
-        # Save the current state of financial_results to JSON after each row
+    for idx, inn in enumerate(df['ИНН']):
+        # 1) Try from dump
+        cached = get_financial_from_dump(base_dir, idx)
+
+        if cached and isinstance(cached, dict) and cached.get("Выручка") is not None:
+            financial_json = cached
+            print(f"[CACHE] Used dump for row {idx} ({inn})")
+            financial_results.append(financial_json)
+        else:
+            # financial_results.append({})
+            # 2) Fall back to scraper
+            financial_json = scraper.get_financial_data_for_inn(inn)
+            print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
+
+        # print("sleeping")
+        # time.sleep(1)
+        # print("slept")
+        # Update dump on every iteration
         with open(os.path.join(base_dir, "financial_data.json"), "w", encoding="utf-8") as f:
             json.dump(financial_results, f, ensure_ascii=False, indent=2)
     scraper.close() # Close the browser when done
