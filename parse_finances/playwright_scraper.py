@@ -1,7 +1,7 @@
 from patchright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from .finances_parser import handle_captcha, parse_financial_data
 import time
-import random
+import numpy as np
 
 class Scraper:
     """
@@ -26,10 +26,12 @@ class Scraper:
         Returns:
             A dictionary containing the scraped financial data.
         """
+        self._last_scrape_had_captcha = False
         print(f"Processing INN: {inn}")
         try:
             self.page.goto(f"https://www.list-org.com/search?val={inn}", wait_until='domcontentloaded')
-            handle_captcha(self.page)
+            if handle_captcha(self.page):
+                self._last_scrape_had_captcha = True
 
             if self.page.locator("p:has-text('Найдено 0 организаций')").count() > 0:
                 print(f"INN {inn}: Found 0 organizations.")
@@ -38,13 +40,14 @@ class Scraper:
             link = self.page.locator("a[href*='/company/']").first
             link.wait_for(timeout=5000)
 
-            randval = random.randint(0, 1)
-            print('sleeping for ',2+ randval)
-            time.sleep(2 + randval)
+            # randval = np.random.normal(1, 1)
+            # print('sleeping for ', 15 + randval)
+            # time.sleep(2 + randval)
 
             link.click()
             self.page.wait_for_load_state('domcontentloaded')
-            handle_captcha(self.page)
+            if handle_captcha(self.page):
+                self._last_scrape_had_captcha = True
             self.page.wait_for_url("**/company/**", wait_until='domcontentloaded', timeout=10000)
             
             # Use the imported parsing function

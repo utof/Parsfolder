@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 import os
 from twocaptcha import TwoCaptcha
 import time
-import random
+import numpy as np
 load_dotenv()
 
 def parse_financial_data(page: Page, target_indicators: list[str] | None = None) -> dict:
@@ -21,9 +21,10 @@ def parse_financial_data(page: Page, target_indicators: list[str] | None = None)
         A dictionary with financial indicators and their values over the years.
         Example: {'Выручка': {'2023': '94208', '2022': '24755'}}
     """
-    randval = random.randint(0, 1)
-    print('sleeping for ', 2 + randval)
-    time.sleep(2 + randval)
+    # randval = np.random.normal(1, 1)
+    # print('sleeping for ', 15 + randval)
+    # time.sleep(2 + randval)
+    
     report_link_locator = page.locator('a[href*="/report"]')
     if report_link_locator.count() == 0:
         return {}
@@ -83,6 +84,7 @@ def parse_financial_data(page: Page, target_indicators: list[str] | None = None)
 def handle_captcha(page: Page):
     """
     Detects and solves a reCAPTCHA v2 on the page.
+    Returns True if captcha was solved, False otherwise.
     """
     captcha_locator = page.locator("span.h1:has-text('Проверка, что Вы не робот')")
     if captcha_locator.count() > 0:
@@ -95,7 +97,7 @@ def handle_captcha(page: Page):
 
         if not sitekey:
             print("Could not find reCAPTCHA sitekey.")
-            return
+            return False  # 👈 CHANGED: return False instead of None
 
         # 2. Solve reCAPTCHA using 2Captcha
         # Make sure to set the APIKEY_2CAPTCHA environment variable
@@ -120,11 +122,16 @@ def handle_captcha(page: Page):
                 print("Submitted captcha. Waiting for navigation...")
                 page.wait_for_load_state('domcontentloaded', timeout=60000)
                 print("Page reloaded after captcha.")
+                return True  # 👈 ADD THIS: captcha solved successfully
             else:
                 print("2Captcha did not return a valid solution.")
+                return False  # 👈 ADD THIS
 
         except Exception as e:
             print(f"An error occurred while solving captcha: {e}")
+            return False  # 👈 ADD THIS
+
+    return False  # 👈 ADD THIS: no captcha detected
 
 
 if __name__ == "__main__":

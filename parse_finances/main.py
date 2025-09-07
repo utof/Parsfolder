@@ -7,6 +7,7 @@ from .playwright_scraper import Scraper
 import time
 import threading
 import keyboard
+from loguru import logger  # Added for logging
 
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
@@ -33,7 +34,7 @@ class SleepConfig:
     '''
     gptNote: On Linux or macOS, you might need to run the script with sudo for the keyboard listening to work.
     '''
-    def __init__(self, mean=9.0, sigma=1.0, step=0.5):
+    def __init__(self, mean=1.0, sigma=1.0, step=0.5):
         self.mean = mean
         self.sigma = sigma
         self.step = step
@@ -166,6 +167,19 @@ def process_financial_json(financial_json) -> pd.Series:
         COL_COMMENT:      comment
     })
 
+# --- Logging Setup ---
+def setup_logger(base_dir):
+    """Setup loguru logger to write to a file in JSON format for analysis."""
+    log_file = os.path.join(base_dir, "scraper_events.log")
+    logger.remove()  # Remove default handler
+    logger.add(
+        log_file,
+        format="{message}",
+        serialize=True,  # Output as JSON
+        level="INFO"
+    )
+    return logger
+
 # --- Main Execution ---
 
 def main(base_dir):
@@ -175,6 +189,9 @@ def main(base_dir):
     input_csv = os.path.join(base_dir, 'filtered_companies_large_debts.xlsx')
     output_filename = os.path.join(base_dir, 'filtered_companies_with_financial_data.xlsx')
     dump_filepath = os.path.join(base_dir, "financial_data.json")
+    
+    # Setup logger
+    scraper_logger = setup_logger(base_dir)
 
     # 1. Load Data
     # Assuming the input file is 'input.csv' and has columns 'ИНН' and 'Регион'
@@ -187,7 +204,7 @@ def main(base_dir):
         # })
         # dummy_df.to_csv('input.csv', index=False)
 
-        df = pd.read_excel(input_csv, dtype={'creditor_inn': str})
+        df = pd.read_excel(input_csv, dtype={'ИНН': str})
         print(f"Loaded {len(df)} rows from {input_csv}")
     except FileNotFoundError:
         print(f"Error: '{input_csv}' not found. Please create it with an 'ИНН' column.")
@@ -215,27 +232,77 @@ def main(base_dir):
         financial_results_cache = {}
 
     financial_results_list = []
-    for idx, inn in enumerate(df['creditor_inn']):
+    for idx, inn in enumerate(df['ИНН']):
         # 1) Try from cache
         cached = financial_results_cache.get(inn)
 
         financial_json = {}
+        # financial_json = cached
         if cached and isinstance(cached, dict) and cached.get("Выручка") is not None:
             financial_json = cached
             print(f"[CACHE] Used dump for row {idx} ({inn})")
+            # Log cache hit
+            scraper_logger.info({
+                "event": "cache_hit",
+                "timestamp": datetime.now().isoformat(),
+                "row_index": idx,
+                "inn": inn,
+                "sleep_time": 0.0,
+                "captcha_encountered": False
+            })
         else:
             # Sleep for a variable amount of time
             sleep_time = sleep_config.get_sleep_time()
             print(f"Sleeping for {sleep_time:.2f} seconds...")
             time.sleep(sleep_time)
+            
+            # Log pre-scrape event
+            # scrape_start_time = datetime.now()
+            # scraper_logger.info({
+            #     "event": "scrape_start",
+            #     "timestamp": scrape_start_time.isoformat(),
+            #     "row_index": idx,
+            #     "inn": inn,
+            #     "sleep_time": sleep_time,
+            #     "mean_sleep_config": sleep_config.mean,
+            #     "sigma_sleep_config": sleep_config.sigma
+            # })
+            
             # 2) Fall back to scraper
-            financial_json = scraper.get_financial_data_for_inn(inn)
-            print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
-            # Update cache with new data
-            financial_results_cache[inn] = financial_json
-            # Update dump on every iteration to save progress
-            with open(dump_filepath, "w", encoding="utf-8") as f:
-                json.dump(financial_results_cache, f, ensure_ascii=False, indent=2)
+            try:
+                financial_json = scraper.get_financial_data_for_inn(inn)
+                # captcha_encountered = hasattr(scraper, '_last_scrape_had_captcha') and scraper._last_scrape_had_captcha
+                # print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
+                
+                # # Log scrape result
+                # scraper_logger.info({
+                #     "event": "scrape_complete",
+                #     "timestamp": datetime.now().isoformat(),
+                #     "row_index": idx,
+                #     "inn": inn,
+                #     "duration_seconds": (datetime.now() - scrape_start_time).total_seconds(),
+                #     "captcha_encountered": captcha_encountered,
+                #     "result_empty": len(financial_json) == 0
+                # })
+                
+                # Update cache with new data
+                financial_results_cache[inn] = financial_json
+                # Update dump on every iteration to save progress
+                with open(dump_filepath, "w", encoding="utf-8") as f:
+                    json.dump(financial_results_cache, f, ensure_ascii=False, indent=2)
+                    
+            except Exception as e:
+                # Log scrape error
+                scraper_logger.error({
+                    "event": "scrape_error",
+                    "timestamp": datetime.now().isoformat(),
+                    "row_index": idx,
+                    "inn": inn,
+                    "error_message": str(e),
+                    "error_type": type(e).__name__
+                })
+                print(f"[ERROR] Failed to fetch data for row {idx} ({inn}): {e}")
+                financial_json = {}  # fallback to empty
 
         financial_results_list.append(financial_json)
 
