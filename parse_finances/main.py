@@ -27,17 +27,17 @@ COL_COMMENT = 'Комментарий'
 FINANCIAL_COLS = [COL_REVENUE_MAX, COL_ASSETS_MAX, COL_REVENUE_LAST, COL_ASSETS_LAST]
 
 # --- Core Logic ---
-def get_financial_from_dump(base_dir: str, index: int):
+def get_financial_from_dump(base_dir: str, inn: str):
     """
-    Read 'financial_data.json' and return the entry at given index.
-    Returns {} if out of range or file missing.
+    Read 'financial_data.json' and return the entry for the given INN.
+    Returns {} if INN not found or file is missing/invalid.
     """
     path = os.path.join(base_dir, "financial_data.json")
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        if isinstance(data, list) and 0 <= index < len(data):
-            return data[index]
+        if isinstance(data, dict):
+            return data.get(inn, {})
         return {}
     except (FileNotFoundError, json.JSONDecodeError):
         return {}
@@ -116,6 +116,8 @@ def main(base_dir):
     """
     input_csv = os.path.join(base_dir, 'filtered_companies_large_debts.xlsx')
     output_filename = os.path.join(base_dir, 'filtered_companies_with_financial_data.xlsx')
+    dump_filepath = os.path.join(base_dir, "financial_data.json")
+
     # 1. Load Data
     # Assuming the input file is 'input.csv' and has columns 'ИНН' and 'Регион'
     try:
@@ -134,35 +136,43 @@ def main(base_dir):
         return
 
     # 2. Process Data
-    # Apply the scraper and then the `process_financial_json` function to each row
     print("Processing financial data for each INN...")
-    # Instantiate the scraper once to use the same browser session
     scraper = Scraper(headless=False)
-    financial_results = []
-    for idx, inn in enumerate(df['ИНН']):
-        # 1) Try from dump
-        cached = get_financial_from_dump(base_dir, idx)
 
+    # Load the entire cache from the dump file at the beginning
+    try:
+        with open(dump_filepath, "r", encoding="utf-8") as f:
+            financial_results_cache = json.load(f)
+        if not isinstance(financial_results_cache, dict):
+            financial_results_cache = {} # Ensure it's a dict
+    except (FileNotFoundError, json.JSONDecodeError):
+        financial_results_cache = {}
+
+    financial_results_list = []
+    for idx, inn in enumerate(df['creditor_inn']):
+        # 1) Try from cache
+        cached = financial_results_cache.get(inn)
+
+        financial_json = {}
         if cached and isinstance(cached, dict) and cached.get("Выручка") is not None:
             financial_json = cached
             print(f"[CACHE] Used dump for row {idx} ({inn})")
-            financial_results.append(financial_json)
         else:
-            # financial_results.append({})
             # 2) Fall back to scraper
             financial_json = scraper.get_financial_data_for_inn(inn)
             print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
+            # Update cache with new data
+            financial_results_cache[inn] = financial_json
+            # Update dump on every iteration to save progress
+            with open(dump_filepath, "w", encoding="utf-8") as f:
+                json.dump(financial_results_cache, f, ensure_ascii=False, indent=2)
 
-        # print("sleeping")
-        # time.sleep(1)
-        # print("slept")
-        # Update dump on every iteration
-        with open(os.path.join(base_dir, "financial_data.json"), "w", encoding="utf-8") as f:
-            json.dump(financial_results, f, ensure_ascii=False, indent=2)
+        financial_results_list.append(financial_json)
+
     scraper.close() # Close the browser when done
 
     # Process the collected JSON data
-    financial_df = pd.DataFrame(financial_results).apply(process_financial_json, axis=1)
+    financial_df = pd.DataFrame(financial_results_list).apply(process_financial_json, axis=1)
 
     # Join the new financial data back to the original DataFrame
     df = df.join(financial_df)
