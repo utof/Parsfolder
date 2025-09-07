@@ -1,5 +1,7 @@
 from patchright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
 from .finances_parser import handle_captcha, parse_financial_data
+import time
+import random
 
 class Scraper:
     """
@@ -35,6 +37,11 @@ class Scraper:
 
             link = self.page.locator("a[href*='/company/']").first
             link.wait_for(timeout=5000)
+
+            randval = random.randint(0, 1)
+            print('sleeping for ',2+ randval)
+            time.sleep(2 + randval)
+
             link.click()
             self.page.wait_for_load_state('domcontentloaded')
             handle_captcha(self.page)

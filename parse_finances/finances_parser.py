@@ -3,7 +3,8 @@ from patchright.sync_api import Page, sync_playwright
 from dotenv import load_dotenv
 import os
 from twocaptcha import TwoCaptcha
-
+import time
+import random
 load_dotenv()
 
 def parse_financial_data(page: Page, target_indicators: list[str] | None = None) -> dict:
@@ -20,6 +21,9 @@ def parse_financial_data(page: Page, target_indicators: list[str] | None = None)
         A dictionary with financial indicators and their values over the years.
         Example: {'Выручка': {'2023': '94208', '2022': '24755'}}
     """
+    randval = random.randint(0, 1)
+    print('sleeping for ', 2 + randval)
+    time.sleep(2 + randval)
     report_link_locator = page.locator('a[href*="/report"]')
     if report_link_locator.count() == 0:
         return {}

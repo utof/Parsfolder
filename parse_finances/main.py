@@ -2,9 +2,11 @@ import pandas as pd
 import numpy as np
 from datetime import datetime
 import os
-import json # For the mock function
-from .playwright_scraper import Scraper # Import the scraper
+import json
+from .playwright_scraper import Scraper
 import time
+import threading
+import keyboard
 
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
@@ -25,6 +27,62 @@ COL_ASSETS_LAST = 'Основные средства за последний п�
 COL_LAST_REPORT_YEAR = 'Последняя отчетность'
 COL_COMMENT = 'Комментарий'
 FINANCIAL_COLS = [COL_REVENUE_MAX, COL_ASSETS_MAX, COL_REVENUE_LAST, COL_ASSETS_LAST]
+
+# --- Dynamic Sleep Configuration ---
+class SleepConfig:
+    '''
+    gptNote: On Linux or macOS, you might need to run the script with sudo for the keyboard listening to work.
+    '''
+    def __init__(self, mean=9.0, sigma=1.0, step=0.5):
+        self.mean = mean
+        self.sigma = sigma
+        self.step = step
+        self.lock = threading.Lock()
+
+    def change_mean(self, delta):
+        with self.lock:
+            prev_val = self.mean
+            self.mean = max(0, self.mean + delta) # Prevent negative mean
+            print(f"\n[CONTROL] Average sleep time changed from {prev_val:.1f}s to {self.mean:.1f}s")
+
+    def change_sigma(self, delta):
+        with self.lock:
+            prev_val = self.sigma
+            self.sigma = max(0.1, self.sigma + delta) # Prevent non-positive sigma
+            print(f"\n[CONTROL] Sleep time sigma changed from {prev_val:.1f} to {self.sigma:.1f}")
+
+    def get_sleep_time(self):
+        with self.lock:
+            # Generate a sleep time from a normal distribution
+            sleep_duration = np.random.normal(self.mean, self.sigma)
+        # Ensure sleep time is not negative
+        return max(0, sleep_duration)
+
+def keyboard_listener(config: SleepConfig, stop_event: threading.Event):
+    """Listens for keyboard input to adjust sleep parameters."""
+    print("\n--- Real-time Controls ---")
+    print("Left/Right Arrows: Adjust average sleep time.")
+    print("Up/Down Arrows: Adjust sleep time sigma (randomness).")
+    print("--------------------------\n")
+
+    while not stop_event.is_set():
+        try:
+            event = keyboard.read_event()
+            if event.event_type == keyboard.KEY_DOWN:
+                if event.name == 'left':
+                    config.change_mean(-config.step)
+                elif event.name == 'right':
+                    config.change_mean(config.step)
+                elif event.name == 'down':
+                    config.change_sigma(-config.step)
+                elif event.name == 'up':
+                    config.change_sigma(config.step)
+        except Exception:
+            # This can happen if the script doesn't have the right permissions
+            if not stop_event.is_set():
+                print("\n[WARNING] Could not read keyboard input. Run with sudo or as administrator if needed.")
+            break
+        time.sleep(0.1) # Small delay to prevent high CPU usage
 
 # --- Core Logic ---
 def get_financial_from_dump(base_dir: str, inn: str):
@@ -129,13 +187,21 @@ def main(base_dir):
         # })
         # dummy_df.to_csv('input.csv', index=False)
 
-        df = pd.read_excel(input_csv, dtype={'ИНН': str})
+        df = pd.read_excel(input_csv, dtype={'creditor_inn': str})
         print(f"Loaded {len(df)} rows from {input_csv}")
     except FileNotFoundError:
         print(f"Error: '{input_csv}' not found. Please create it with an 'ИНН' column.")
         return
 
     # 2. Process Data
+    # Set up dynamic sleep and keyboard listener
+    sleep_config = SleepConfig()
+    stop_listener_event = threading.Event()
+    listener_thread = threading.Thread(
+        target=keyboard_listener, args=(sleep_config, stop_listener_event), daemon=True
+    )
+    listener_thread.start()
+
     print("Processing financial data for each INN...")
     scraper = Scraper(headless=False)
 
@@ -158,6 +224,10 @@ def main(base_dir):
             financial_json = cached
             print(f"[CACHE] Used dump for row {idx} ({inn})")
         else:
+            # Sleep for a variable amount of time
+            sleep_time = sleep_config.get_sleep_time()
+            print(f"Sleeping for {sleep_time:.2f} seconds...")
+            time.sleep(sleep_time)
             # 2) Fall back to scraper
             financial_json = scraper.get_financial_data_for_inn(inn)
             print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
@@ -169,7 +239,15 @@ def main(base_dir):
 
         financial_results_list.append(financial_json)
 
+
     scraper.close() # Close the browser when done
+
+    # Stop the keyboard listener thread
+    print("Processing finished. Stopping keyboard listener.")
+    stop_listener_event.set()
+    # A small trick to unblock keyboard.read_event() if it's waiting
+    keyboard.press_and_release('esc') 
+    listener_thread.join(timeout=1)
 
     # Process the collected JSON data
     financial_df = pd.DataFrame(financial_results_list).apply(process_financial_json, axis=1)
