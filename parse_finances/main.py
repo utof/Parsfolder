@@ -9,6 +9,7 @@ import threading
 import keyboard
 from loguru import logger  # Added for logging
 
+
 # --- Configuration ---
 # This section contains all the parameters you might want to change.
 
@@ -110,7 +111,7 @@ def safe_to_numeric(series: pd.Series) -> pd.Series:
 
 from collections.abc import Mapping
 
-def _as_year_dict(value):
+def _as_year_dict(value) -> dict:
     """
     Normalize possible shapes:
     - dict of years: {"2024": "123", ...}
@@ -158,14 +159,16 @@ def process_financial_json(financial_json) -> pd.Series:
         if len(reported_years) >= 2:
             comment = ""
 
-    return pd.Series({
-        COL_REVENUE_MAX:  revenue_max,
-        COL_ASSETS_MAX:   assets_max,
-        COL_REVENUE_LAST: revenue_last,
-        COL_ASSETS_LAST:  assets_last,
-        COL_LAST_REPORT_YEAR: last_report_year,
-        COL_COMMENT:      comment
-    })
+    return pd.Series(
+        {
+            COL_REVENUE_MAX:  revenue_max,
+            COL_ASSETS_MAX:   assets_max,
+            COL_REVENUE_LAST: revenue_last,
+            COL_ASSETS_LAST:  assets_last,
+            COL_LAST_REPORT_YEAR: last_report_year,
+            COL_COMMENT:      comment
+        }
+    )
 
 # --- Logging Setup ---
 def setup_logger(base_dir):
@@ -189,9 +192,11 @@ def main(base_dir):
     input_csv = os.path.join(base_dir, 'filtered_companies_large_debts.xlsx')
     output_filename = os.path.join(base_dir, 'filtered_companies_with_financial_data.xlsx')
     dump_filepath = os.path.join(base_dir, "financial_data.json")
-    
+
     # Setup logger
     scraper_logger = setup_logger(base_dir)
+
+
 
     # 1. Load Data
     # Assuming the input file is 'input.csv' and has columns 'ИНН' and 'Регион'
@@ -255,7 +260,7 @@ def main(base_dir):
             sleep_time = sleep_config.get_sleep_time()
             print(f"Sleeping for {sleep_time:.2f} seconds...")
             time.sleep(sleep_time)
-            
+
             # Log pre-scrape event
             # scrape_start_time = datetime.now()
             # scraper_logger.info({
@@ -267,13 +272,12 @@ def main(base_dir):
             #     "mean_sleep_config": sleep_config.mean,
             #     "sigma_sleep_config": sleep_config.sigma
             # })
-            
+
             # 2) Fall back to scraper
             try:
                 financial_json = scraper.get_financial_data_for_inn(inn)
                 # captcha_encountered = hasattr(scraper, '_last_scrape_had_captcha') and scraper._last_scrape_had_captcha
                 # print(f"[SCRAPER] Fetched data for row {idx} ({inn})")
-                
                 # # Log scrape result
                 # scraper_logger.info({
                 #     "event": "scrape_complete",
@@ -284,7 +288,7 @@ def main(base_dir):
                 #     "captcha_encountered": captcha_encountered,
                 #     "result_empty": len(financial_json) == 0
                 # })
-                
+
                 # Update cache with new data
                 financial_results_cache[inn] = financial_json
                 # Update dump on every iteration to save progress
@@ -328,30 +332,35 @@ def main(base_dir):
     initial_rows = len(df)
 
     # Rule 1: Remove rows if 3 or more financial columns are empty ("нет данных")
-    df.dropna(thresh=2, subset=FINANCIAL_COLS, inplace=True) # thresh=2 means at least 2 non-NA values must exist
+    # Check if FINANCIAL_COLS exist in the DataFrame before calling dropna
+    existing_financial_cols = [col for col in FINANCIAL_COLS if col in df.columns]
+    if len(existing_financial_cols) >= 2:  # Need at least 2 columns for thresh=2
+        df.dropna(thresh=2, subset=existing_financial_cols, inplace=True) # thresh=2 means at least 2 non-NA values must exist
+    else:
+        print(f"Warning: Financial columns {FINANCIAL_COLS} not found in DataFrame. Skipping financial data filtering.")
 
     # Rule 2: Remove rows based on reporting status
     df = df[df[COL_LAST_REPORT_YEAR] != "до 2021 года"]
     df = df[df[COL_COMMENT] != "сдавалась менее 2 раз"]
-    
+
     print(f"Filtered out {initial_rows - len(df)} rows. {len(df)} rows remaining.")
+
 
     # 4. Sort Data
     print("Sorting data...")
     # Create a temporary column for sorting by region
     df['is_moscow_region'] = df['Регион'].isin(['Москва', 'Московская область'])
-    
+
     # Sort by Moscow region first (descending, so True comes first),
     # then by max revenue (descending)
     df.sort_values(by=['is_moscow_region', COL_REVENUE_MAX], ascending=[False, False], inplace=True)
-    
+
     # Drop the temporary sorting column
     df.drop(columns='is_moscow_region', inplace=True)
 
     # 5. Save Results
     df.to_excel(output_filename, index=False, float_format='%.0f')  # Save floats as integers
     print(f"Successfully saved processed data to '{output_filename}'")
-
 
 if __name__ == '__main__':
     # When run directly, assume the script is in a subfolder of the main project directory.
