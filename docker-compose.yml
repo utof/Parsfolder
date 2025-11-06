@@ -1,0 +1,80 @@
+version: '3.9'
+
+services:
+  # Основной сервис - Telegram Bot
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: parsfolder_bot
+    restart: unless-stopped
+    environment:
+      # Telegram конфиг
+      BOT_TOKEN: ${BOT_TOKEN}
+      ALLOWED_USERS: ${ALLOWED_USERS}
+      
+      # Логирование
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOGS_DIR: /app/logs
+      
+      # Хранилище
+      OUTPUTS_DIR: /app/outputs
+      STORAGE_DIR: /app/storage
+      
+      # Парсинг конфиг
+      PARSE_TIMEOUT: ${PARSE_TIMEOUT:-300}
+      PARSER_WORKERS: ${PARSER_WORKERS:-2}
+      
+      # БД
+      SCHEDULE_DB: /app/storage/schedule.db
+      STATE_DB: /app/storage/state.db
+    
+    volumes:
+      # Логи - для доступа с хоста
+      - ./logs:/app/logs
+      # Результаты парсинга
+      - ./outputs:/app/outputs
+      # БД и состояние
+      - parsfolder_storage:/app/storage
+      # Кэш для парсера
+      - parsfolder_cache:/tmp/parsfolder_cache
+    
+    ports:
+      - "8000:8000"
+    
+    networks:
+      - parsfolder_network
+    
+    # Ограничение ресурсов
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+    
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  parsfolder_storage:
+    driver: local
+  parsfolder_cache:
+    driver: local
+
+networks:
+  parsfolder_network:
+    driver: bridge
+
