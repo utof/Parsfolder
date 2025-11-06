@@ -189,8 +189,10 @@ def main(base_dir):
     """
     Main function to run the entire ETL process.
     """
-    input_csv = os.path.join(base_dir, 'filtered_companies_large_debts.xlsx')
-    output_filename = os.path.join(base_dir, 'filtered_companies_with_financial_data.xlsx')
+    outputs_dir = os.path.join(base_dir, "outputs")
+    os.makedirs(outputs_dir, exist_ok=True)
+    input_csv = os.path.join(outputs_dir, 'filtered_companies_large_debts.xlsx')
+    output_filename = os.path.join(outputs_dir, 'filtered_companies_with_financial_data.xlsx')
     dump_filepath = os.path.join(base_dir, "financial_data.json")
 
     # Setup logger

@@ -1,0 +1,97 @@
+"""Точка входа для Telegram-бота."""
+
+import asyncio
+import sys
+from pathlib import Path
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from loguru import logger
+
+from bot.config import BotConfig
+from bot.handlers import common, download, help, pipeline, start, status
+from bot.middleware.auth import AuthMiddleware
+from bot.services.file_manager import FileManager
+from bot.services.notification_service import NotificationService
+from bot.services.pipeline_orchestrator import PipelineOrchestrator
+from storage.database import Database
+
+# Добавляем корневую директорию в путь для импортов
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
+
+async def main():
+    """Запуск бота."""
+    # Загрузка конфигурации
+    config = BotConfig()
+
+    # Создание директорий, если их нет
+    config.LOG_DIR.mkdir(exist_ok=True)
+    config.OUTPUT_DIR.mkdir(exist_ok=True)
+
+    # Настройка логирования
+    logger.add(
+        config.LOG_DIR / "bot_{time:YYYY-MM-DD}.log",
+        rotation="00:00",
+        retention="30 days",
+        level="INFO",
+        encoding="utf-8",
+    )
+
+    logger.info("Запуск Telegram-бота...")
+
+    # Инициализация базы данных
+    async with Database(config.SQLITE_PATH) as db:
+        logger.info("База данных инициализирована")
+
+        # Инициализация бота и диспетчера
+        bot = Bot(
+            token=config.BOT_TOKEN,
+            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+        )
+        dp = Dispatcher()
+
+        # Инициализация сервисов
+        notification_service = NotificationService(bot)
+        file_manager = FileManager(config.OUTPUT_DIR, config.LOG_DIR)
+        orchestrator = PipelineOrchestrator(
+            database=db,
+            base_path=config.PARSER_BASE_PATH,
+            notification_service=notification_service,
+            log_dir=config.LOG_DIR,
+            max_log_size_mb=config.MAX_LOG_FILE_SIZE_MB,
+        )
+        
+        # Восстановление состояния после перезапуска
+        await orchestrator.recover_pipeline_states()
+
+        # Регистрация middleware
+        dp.message.middleware(AuthMiddleware(config))
+        dp.callback_query.middleware(AuthMiddleware(config))
+
+        # Регистрация handlers
+        dp.include_router(start.router)
+        dp.include_router(help.router)
+        dp.include_router(status.create_status_router(orchestrator))
+        dp.include_router(common.router)
+        dp.include_router(
+            pipeline.create_pipeline_router(orchestrator, notification_service, file_manager)
+        )
+        dp.include_router(
+            download.create_download_router(file_manager, notification_service)
+        )
+
+        try:
+            logger.info("Бот запущен и готов к работе")
+            await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+        except KeyboardInterrupt:
+            logger.info("Получен сигнал остановки")
+        finally:
+            await bot.session.close()
+            logger.info("Бот остановлен")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
+

@@ -4,10 +4,17 @@ __pycache__
 *.spec
 build
 .clineignore
-*.md
+
 !README.md
 *.xlsx
 debug
 inn_cache.json
 .env
 datadir
+
+# Bot specific
+bot_state.db
+logs/
+outputs/
+*.log
+venv
