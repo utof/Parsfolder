@@ -4,6 +4,7 @@ from pathlib import Path
 from typing import List
 
 from pydantic import Field
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings
 
 
@@ -82,4 +83,40 @@ class BotConfig(BaseSettings):
         if not allowed:
             return True
         return user_id in allowed
+
+    # Валидации и нормализации
+    @field_validator("BOT_TOKEN")
+    @classmethod
+    def _validate_bot_token(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("BOT_TOKEN должен быть задан в окружении")
+        return v
+
+    @field_validator("ALLOWED_USERS")
+    @classmethod
+    def _normalize_allowed_users(cls, v: str) -> str:
+        if not v:
+            return ""
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        digits = [p for p in parts if p.isdigit()]
+        return ",".join(digits)
+
+    @field_validator("OUTPUT_DIR", "LOG_DIR", "SQLITE_PATH", mode="before")
+    @classmethod
+    def _expand_paths(cls, v):
+        # Разворачиваем пользовательские и относительные пути
+        if isinstance(v, (str, Path)):
+            p = Path(v).expanduser()
+            return p
+        return v
+
+    @model_validator(mode="after")
+    def _ensure_dirs(self):
+        # Директории не создаем здесь (делается в main), только нормализуем
+        self.OUTPUT_DIR = Path(self.OUTPUT_DIR).resolve()
+        self.LOG_DIR = Path(self.LOG_DIR).resolve()
+        # Путь к БД может быть относительным; приводим к абсолютному
+        self.SQLITE_PATH = Path(self.SQLITE_PATH).expanduser().resolve()
+        return self
 

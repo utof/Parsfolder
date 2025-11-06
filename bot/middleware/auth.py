@@ -3,7 +3,7 @@
 from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware
-from aiogram.types import TelegramObject, User
+from aiogram.types import Message, TelegramObject, User
 from loguru import logger
 
 from bot.config import BotConfig
@@ -33,7 +33,12 @@ class AuthMiddleware(BaseMiddleware):
         # Проверяем доступ
         if not self.config.is_user_allowed(user.id):
             logger.warning(f"Доступ запрещен для user_id={user.id} (@{user.username})")
-            # Для сообщений можно отправить ответ, но для callback'ов просто игнорируем
+            # Для сообщений отправляем уведомление, для остальных событий — игнорируем
+            if isinstance(event, Message):
+                try:
+                    await event.answer("⛔ Доступ запрещен")
+                except Exception:
+                    pass
             return None
 
         logger.debug(f"Доступ разрешен для user_id={user.id} (@{user.username})")

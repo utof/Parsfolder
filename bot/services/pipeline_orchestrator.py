@@ -17,6 +17,7 @@ from loguru import logger
 from bot.models.execution_result import ExecutionResult
 from bot.models.pipeline_state import PipelineState, PipelineStatus, StepInfo, StepStatus
 from bot.services.log_capturer import LogCapturer
+from bot.services.executors import SubprocessStepExecutor
 from bot.services.notification_service import NotificationService
 from storage.database import Database
 from storage.state_repository import StateRepository
@@ -90,6 +91,13 @@ class PipelineOrchestrator:
         self._execution_processes: Dict[int, multiprocessing.Process] = {}
         # Словарь событий остановки для каждого пользователя: user_id -> threading.Event
         self._stop_events: Dict[int, threading.Event] = {}
+        # Исполнитель шагов
+        self._executor = SubprocessStepExecutor(
+            stop_flags=self._stop_flags,
+            execution_processes=self._execution_processes,
+            kill_child_processes=self._kill_child_processes,
+            cleanup_browser_processes=self._cleanup_browser_processes,
+        )
 
     async def start_pipeline(
         self, user_id: int, start_from_step: int = 1
@@ -466,166 +474,27 @@ class PipelineOrchestrator:
             logger.warning(f"Ошибка при очистке процессов браузеров: {e}")
 
     async def execute_step(self, step_number: int, user_id: Optional[int] = None) -> ExecutionResult:
-        """Выполнение отдельного шага."""
+        """Выполнение отдельного шага (делегирование исполнителю)."""
         if step_number < 1 or step_number > len(self.STEPS):
             raise ValueError(f"Неверный номер шага: {step_number}")
 
         step_info = self.STEPS[step_number - 1]
         logger.info(f"Выполнение шага {step_number}: {step_info['name']}")
-        
-        # Очищаем процессы браузеров перед запуском нового шага (в фоне, чтобы не блокировать)
-        threading.Thread(
-            target=self._cleanup_browser_processes,
-            daemon=True
-        ).start()
 
-        # Проверяем флаг остановки перед началом выполнения
+        # Быстрая проверка флага остановки
         if user_id and self._stop_flags.get(user_id, False):
-            logger.info(f"Выполнение шага {step_number} прервано по запросу пользователя {user_id}")
-            return ExecutionResult(
-                success=False,
-                error_message="Выполнение прервано пользователем",
+            logger.info(
+                f"Выполнение шага {step_number} прервано по запросу пользователя {user_id}"
             )
+            return ExecutionResult(success=False, error_message="Выполнение прервано пользователем")
 
-        try:
-            # Проверяем доступность основных зависимостей перед импортом
-            try:
-                import requests  # noqa: F401
-            except ImportError:
-                logger.error("Модуль 'requests' не найден. Убедитесь, что виртуальное окружение активировано.")
-                raise
-            
-            # Импортируем функцию
-            module_path, func_name = step_info["function"].rsplit(".", 1)
-            # Добавляем корневую директорию в sys.path для импорта
-            if str(self.base_path) not in sys.path:
-                sys.path.insert(0, str(self.base_path))
-            module = __import__(module_path, fromlist=[func_name])
-            func = getattr(module, func_name)
-
-            # Проверяем флаг остановки перед выполнением
-            if user_id and self._stop_flags.get(user_id, False):
-                logger.info(f"Выполнение шага {step_number} отменено перед запуском executor'а для user_id={user_id}")
-                return ExecutionResult(
-                    success=False,
-                    error_message="Выполнение прервано пользователем",
-                )
-
-            # Выполняем функцию в отдельном процессе для возможности принудительной остановки
-            if user_id:
-                # Создаем событие остановки для этого пользователя, если его еще нет
-                if user_id not in self._stop_events:
-                    self._stop_events[user_id] = threading.Event()
-                else:
-                    self._stop_events[user_id].clear()
-            
-            # Функция-обертка для выполнения в процессе
-            # Нужно передать все необходимые данные, так как процесс не может использовать замыкания
-            base_path_str = str(self.base_path)
-            def run_in_process(func_to_run, base_path_arg):
-                try:
-                    # Восстанавливаем sys.path в дочернем процессе
-                    if base_path_arg not in sys.path:
-                        sys.path.insert(0, base_path_arg)
-                    return func_to_run(base_path_arg)
-                except Exception as e:
-                    logger.error(f"Ошибка при выполнении функции в процессе: {e}")
-                    raise
-            
-            # Запускаем функцию в отдельном процессе
-            # Передаем функцию и путь как аргументы
-            process = multiprocessing.Process(
-                target=run_in_process,
-                args=(func, str(self.base_path))
-            )
-            if user_id:
-                self._execution_processes[user_id] = process
-            
-            process.start()
-            logger.info(f"Процесс выполнения шага {step_number} запущен (PID: {process.pid}) для user_id={user_id}")
-            
-            # Ждем завершения процесса с проверкой флага остановки
-            while process.is_alive():
-                if user_id and self._stop_flags.get(user_id, False):
-                    logger.warning(f"Принудительное завершение процесса шага {step_number} (PID: {process.pid}) для user_id={user_id}")
-                    # Завершаем дочерние процессы (браузеры) перед завершением основного процесса
-                    self._kill_child_processes(process.pid)
-                    process.terminate()  # Отправляем SIGTERM
-                    process.join(timeout=2)  # Ждем завершения (2 секунды)
-                    if process.is_alive():
-                        logger.warning(f"Процесс не завершился, отправляем SIGKILL для user_id={user_id}")
-                        # Еще раз завершаем дочерние процессы перед kill
-                        self._kill_child_processes(process.pid)
-                        process.kill()  # Принудительное завершение
-                        process.join()
-                    if user_id and user_id in self._execution_processes:
-                        self._execution_processes.pop(user_id, None)
-                    return ExecutionResult(
-                        success=False,
-                        error_message="Выполнение прервано пользователем",
-                    )
-                await asyncio.sleep(0.1)  # Небольшая задержка перед следующей проверкой
-            
-            # Ждем завершения процесса и получаем код возврата
-            process.join()
-            exit_code = process.exitcode
-            
-            # Завершаем дочерние процессы (браузеры) после завершения основного процесса
-            if process.pid:
-                self._kill_child_processes(process.pid)
-            
-            # Удаляем процесс из словаря
-            if user_id and user_id in self._execution_processes:
-                self._execution_processes.pop(user_id, None)
-            
-            # Очищаем браузеры после завершения процесса (в фоне)
-            threading.Thread(
-                target=self._cleanup_browser_processes,
-                daemon=True
-            ).start()
-            
-            # Проверяем код возврата
-            if exit_code != 0:
-                logger.error(f"Процесс завершился с ошибкой (код: {exit_code}) для шага {step_number}")
-                return ExecutionResult(
-                    success=False,
-                    error_message=f"Процесс завершился с ошибкой (код: {exit_code})",
-                )
-            
-            # Проверяем флаг остановки после выполнения
-            if user_id and self._stop_flags.get(user_id, False):
-                logger.info(f"Выполнение шага {step_number} было прервано для user_id={user_id}")
-                return ExecutionResult(
-                    success=False,
-                    error_message="Выполнение прервано пользователем",
-                )
-
-            # Проверяем наличие выходного файла
-            output_file = self.base_path / "outputs" / step_info["expected_output"]
-            if not output_file.exists():
-                return ExecutionResult(
-                    success=False,
-                    error_message=f"Файл {step_info['expected_output']} не был создан",
-                )
-
-            # Проверяем, что файл не пустой
-            if output_file.stat().st_size == 0:
-                return ExecutionResult(
-                    success=False,
-                    error_message=f"Файл {step_info['expected_output']} пуст",
-                )
-
-            return ExecutionResult(
-                success=True, output_file=str(output_file.relative_to(self.base_path))
-            )
-
-        except Exception as e:
-            error_msg = str(e)
-            tb = traceback.format_exc()
-            logger.error(f"Ошибка при выполнении шага {step_number}: {error_msg}\n{tb}")
-            return ExecutionResult(
-                success=False, error_message=error_msg, traceback=tb
-            )
+        # Делегируем исполнителю
+        return await self._executor.execute(
+            base_path=self.base_path,
+            function_path=step_info["function"],
+            expected_output=step_info.get("expected_output"),
+            user_id=user_id,
+        )
 
     async def _execute_pipeline(self, user_id: int, log_file: Path) -> None:
         """Внутренний метод для выполнения пайплайна."""

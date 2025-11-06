@@ -21,6 +21,59 @@ from storage.database import Database
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
+def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, PipelineOrchestrator]:
+    """Фабрика компонентов бота (простая DI).
+
+    Возвращает кортеж (bot, dp, orchestrator).
+    """
+    bot = Bot(
+        token=config.BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher()
+
+    # Сервисы
+    notification_service = NotificationService(bot)
+    file_manager = FileManager(config.OUTPUT_DIR, config.LOG_DIR)
+    orchestrator = PipelineOrchestrator(
+        database=db,
+        base_path=config.PARSER_BASE_PATH,
+        notification_service=notification_service,
+        log_dir=config.LOG_DIR,
+        max_log_size_mb=config.MAX_LOG_FILE_SIZE_MB,
+    )
+
+    # Middleware
+    auth_mw = AuthMiddleware(config)
+    dp.message.middleware(auth_mw)
+    dp.callback_query.middleware(auth_mw)
+
+    # Routers
+    dp.include_router(start.router)
+    dp.include_router(help.router)
+    dp.include_router(status.create_status_router(orchestrator))
+    dp.include_router(common.router)
+    dp.include_router(
+        pipeline.create_pipeline_router(orchestrator, notification_service, file_manager)
+    )
+    dp.include_router(
+        download.create_download_router(file_manager, notification_service)
+    )
+
+    # Хуки старта/остановки
+    @dp.startup()
+    async def _on_startup() -> None:
+        logger.info("Инициализация: восстановление состояний пайплайнов")
+        await orchestrator.recover_pipeline_states()
+        logger.info("Инициализация завершена")
+
+    @dp.shutdown()
+    async def _on_shutdown() -> None:
+        logger.info("Остановка бота: освобождение ресурсов")
+
+    return bot, dp, orchestrator
+
+
 async def main():
     """Запуск бота."""
     # Загрузка конфигурации
@@ -41,46 +94,11 @@ async def main():
 
     logger.info("Запуск Telegram-бота...")
 
-    # Инициализация базы данных
+    # Инициализация базы данных и компонентов
     async with Database(config.SQLITE_PATH) as db:
         logger.info("База данных инициализирована")
 
-        # Инициализация бота и диспетчера
-        bot = Bot(
-            token=config.BOT_TOKEN,
-            default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-        )
-        dp = Dispatcher()
-
-        # Инициализация сервисов
-        notification_service = NotificationService(bot)
-        file_manager = FileManager(config.OUTPUT_DIR, config.LOG_DIR)
-        orchestrator = PipelineOrchestrator(
-            database=db,
-            base_path=config.PARSER_BASE_PATH,
-            notification_service=notification_service,
-            log_dir=config.LOG_DIR,
-            max_log_size_mb=config.MAX_LOG_FILE_SIZE_MB,
-        )
-        
-        # Восстановление состояния после перезапуска
-        await orchestrator.recover_pipeline_states()
-
-        # Регистрация middleware
-        dp.message.middleware(AuthMiddleware(config))
-        dp.callback_query.middleware(AuthMiddleware(config))
-
-        # Регистрация handlers
-        dp.include_router(start.router)
-        dp.include_router(help.router)
-        dp.include_router(status.create_status_router(orchestrator))
-        dp.include_router(common.router)
-        dp.include_router(
-            pipeline.create_pipeline_router(orchestrator, notification_service, file_manager)
-        )
-        dp.include_router(
-            download.create_download_router(file_manager, notification_service)
-        )
+        bot, dp, _ = _create_app(config, db)
 
         try:
             logger.info("Бот запущен и готов к работе")
