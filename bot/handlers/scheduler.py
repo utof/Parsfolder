@@ -105,7 +105,8 @@ def create_scheduler_router(scheduler_service: SchedulerService) -> Router:
                 )
                 return
 
-            await state.update_data(next_run_at=next_run_at)
+            # Сохраняем datetime как ISO string для FSMContext
+            await state.update_data(next_run_at=next_run_at.isoformat())
 
             # Показываем выбор шага
             from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
@@ -247,9 +248,32 @@ def create_scheduler_router(scheduler_service: SchedulerService) -> Router:
         data = await state.get_data()
 
         try:
+            # Проверяем что все необходимые данные есть
+            if not data or "next_run_at" not in data:
+                logger.error(f"FSMContext data потеряна для user_id={user_id}: {data}")
+                await callback.answer(
+                    "❌ Ошибка: Данные расписания потеряны. Попробуйте создать заново.",
+                    show_alert=True,
+                )
+                await state.clear()
+                return
+
+            # Проверяем каждое обязательное поле
+            if not data.get("start_from_step"):
+                logger.error(f"start_from_step отсутствует: {data}")
+                await callback.answer("❌ Ошибка: шаг старта не выбран", show_alert=True)
+                return
+            
+            if not data.get("repeat"):
+                logger.error(f"repeat отсутствует: {data}")
+                await callback.answer("❌ Ошибка: тип повторения не выбран", show_alert=True)
+                return
+
+            # Конвертируем ISO string обратно в datetime
+            next_run_at = datetime.fromisoformat(data["next_run_at"])
             await scheduler_service.create_schedule(
                 user_id=user_id,
-                next_run_at=data["next_run_at"],
+                next_run_at=next_run_at,
                 start_from_step=data["start_from_step"],
                 repeat=ScheduleRepeat(data["repeat"]),
                 name=data.get("name"),

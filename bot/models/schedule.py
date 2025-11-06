@@ -117,24 +117,43 @@ class Schedule:
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Schedule":
         """Создание из словаря."""
+        # Конвертируем next_run_at если он строка
+        next_run_at_raw = data["next_run_at"]
+        if isinstance(next_run_at_raw, str):
+            next_run_at = datetime.fromisoformat(next_run_at_raw)
+        elif isinstance(next_run_at_raw, datetime):
+            next_run_at = next_run_at_raw
+        else:
+            raise ValueError(f"Неожиданный тип для next_run_at: {type(next_run_at_raw)}")
+        
+        # Конвертируем created_at если он строка
+        created_at_raw = data.get("created_at")
+        created_at = None
+        if created_at_raw:
+            if isinstance(created_at_raw, str):
+                created_at = datetime.fromisoformat(created_at_raw)
+            elif isinstance(created_at_raw, datetime):
+                created_at = created_at_raw
+        
+        # Конвертируем last_run_at если он строка
+        last_run_at_raw = data.get("last_run_at")
+        last_run_at = None
+        if last_run_at_raw:
+            if isinstance(last_run_at_raw, str):
+                last_run_at = datetime.fromisoformat(last_run_at_raw)
+            elif isinstance(last_run_at_raw, datetime):
+                last_run_at = last_run_at_raw
+        
         return cls(
             id=data.get("id"),
             user_id=data["user_id"],
             name=data.get("name"),
-            next_run_at=datetime.fromisoformat(data["next_run_at"]),
+            next_run_at=next_run_at,
             start_from_step=data.get("start_from_step", 1),
             repeat=ScheduleRepeat(data.get("repeat", "once")),
             repeat_config=data.get("repeat_config"),
             is_active=data.get("is_active", True),
-            created_at=(
-                datetime.fromisoformat(data["created_at"])
-                if data.get("created_at")
-                else None
-            ),
-            last_run_at=(
-                datetime.fromisoformat(data["last_run_at"])
-                if data.get("last_run_at")
-                else None
-            ),
+            created_at=created_at,
+            last_run_at=last_run_at,
         )
 

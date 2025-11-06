@@ -128,12 +128,23 @@ class PipelineState:
     @classmethod
     def from_dict(cls, data: dict) -> "PipelineState":
         """Создание из словаря."""
+        # Обработка steps - может быть список словарей или объектов StepInfo
+        steps = []
+        for s in data.get("steps", []):
+            if isinstance(s, dict):
+                steps.append(StepInfo.from_dict(s))
+            elif isinstance(s, StepInfo):
+                steps.append(s)
+            else:
+                # Пропускаем неправильные элементы
+                continue
+        
         return cls(
             user_id=data["user_id"],
             status=PipelineStatus(data.get("status", "idle")),
             current_step=data.get("current_step", 1),
             total_steps=data.get("total_steps", 5),
-            steps=[StepInfo.from_dict(s) for s in data.get("steps", [])],
+            steps=steps,
             started_at=datetime.fromisoformat(data["started_at"]),
             completed_at=datetime.fromisoformat(data["completed_at"]) if data.get("completed_at") else None,
             log_file=data.get("log_file"),

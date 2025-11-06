@@ -323,14 +323,14 @@ class PipelineOrchestrator:
     async def recover_pipeline_states(self) -> None:
         """Восстановление состояния пайплайнов после перезапуска бота."""
         try:
-            # Получаем все активные пайплайны из базы
+            # Получаем все активные пайплайны из базы (возвращает список, не словарь!)
             active_pipelines = await self.state_repo.get_all_active_pipelines()
             recovered_count = 0
             
-            for user_id, state in active_pipelines.items():
+            for state in active_pipelines:
                 if state.status == PipelineStatus.RUNNING:
                     logger.info(
-                        f"Восстановление состояния пайплайна для user_id={user_id}"
+                        f"Восстановление состояния пайплайна для user_id={state.user_id}"
                     )
                     # Обновляем статус на FAILED, так как процесс был прерван
                     state.status = PipelineStatus.FAILED
@@ -343,10 +343,10 @@ class PipelineOrchestrator:
                             current_step_info.status = StepStatus.ERROR
                             current_step_info.error_message = "Процесс был прерван при перезапуске бота"
                     
-                    await self.state_repo.save_state(user_id, state)
+                    await self.state_repo.save_state(state.user_id, state)
                     recovered_count += 1
                     logger.info(
-                        f"Состояние пайплайна для user_id={user_id} восстановлено (статус: FAILED)"
+                        f"Состояние пайплайна для user_id={state.user_id} восстановлено (статус: FAILED)"
                     )
             
             if recovered_count > 0:

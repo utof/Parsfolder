@@ -209,8 +209,21 @@ class SchedulerService:
                 schedules = await self.get_all_active_schedules()
 
                 for schedule in schedules:
-                    if schedule.next_run_at <= now:
-                        await self.trigger_schedule(schedule.id)
+                    try:
+                        # Проверяем что next_run_at это datetime объект
+                        if not schedule.next_run_at:
+                            continue
+                        
+                        # Если это строка, пытаемся конвертировать
+                        next_run_at = schedule.next_run_at
+                        if isinstance(next_run_at, str):
+                            next_run_at = datetime.fromisoformat(next_run_at)
+                        
+                        if isinstance(next_run_at, datetime) and next_run_at <= now:
+                            await self.trigger_schedule(schedule.id)
+                    except (ValueError, TypeError) as e:
+                        logger.warning(f"Ошибка при обработке расписания id={schedule.id}: {e}")
+                        continue
 
                 # Проверяем расписания каждую минуту
                 await asyncio.sleep(60)
