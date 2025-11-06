@@ -10,13 +10,14 @@ from aiogram.enums import ParseMode
 from loguru import logger
 
 from bot.config import BotConfig
-from bot.handlers import common, download, help, pipeline, scheduler, start, status
+from bot.handlers import auth, common, download, help, pipeline, scheduler, start, status
 from bot.middleware.auth import AuthMiddleware
 from bot.services.file_manager import FileManager
 from bot.services.notification_service import NotificationService
 from bot.services.pipeline_orchestrator import PipelineOrchestrator
 from bot.services.scheduler_service import SchedulerService
 from storage.database import Database
+from storage.user_repository import UserRepository
 
 # Добавляем корневую директорию в путь для импортов
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -32,6 +33,9 @@ def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, Pipel
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher()
+
+    # Репозитории
+    user_repository = UserRepository(db)
 
     # Сервисы
     notification_service = NotificationService(bot)
@@ -51,12 +55,13 @@ def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, Pipel
     )
 
     # Middleware
-    auth_mw = AuthMiddleware(config)
+    auth_mw = AuthMiddleware(user_repository)
     dp.message.middleware(auth_mw)
     dp.callback_query.middleware(auth_mw)
 
     # Routers
-    dp.include_router(start.router)
+    dp.include_router(start.create_start_router(user_repository))
+    dp.include_router(auth.create_auth_router(config, user_repository))
     dp.include_router(help.router)
     dp.include_router(status.create_status_router(orchestrator))
     dp.include_router(common.router)

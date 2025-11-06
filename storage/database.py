@@ -84,6 +84,16 @@ class Database:
             ON schedules(user_id, is_active)
         """)
 
+        # Таблица для авторизованных пользователей
+        await self.execute("""
+            CREATE TABLE IF NOT EXISTS authenticated_users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                first_name TEXT,
+                authenticated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
         await self.commit()
         logger.info("Таблицы базы данных созданы/проверены")
 

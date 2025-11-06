@@ -13,6 +13,7 @@ class BotConfig(BaseSettings):
 
     # Telegram
     BOT_TOKEN: str = Field(..., env="BOT_TOKEN", description="Токен Telegram бота")
+    BOT_PASSWORD: str = Field(..., env="BOT_PASSWORD", description="Пароль для доступа к боту")
     ALLOWED_USERS: str = Field(
         default="",
         env="ALLOWED_USERS",
