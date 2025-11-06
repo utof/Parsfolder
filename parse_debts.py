@@ -519,33 +519,59 @@ def get_companium_debt_sum(inn, driver=None):
             driver.quit()
 
 def get_debt_sum_with_fallback(inn, driver=None):
-    """Получение суммы долга с fallback на второй источник"""
-    # Сначала пробуем companium.ru
-    debt_sum = get_companium_debt_sum(inn, driver)
+    """Получение суммы долга с fallback на второй источник и восстановлением драйвера"""
+    max_retries = 2
     
-    # Проверяем результат с companium.ru
-    if debt_sum > 0:
-        return debt_sum
-        # Если сумма слишком мала (< 100000) или слишком велика (> 1 млрд), пробуем второй источник
-        # if debt_sum < 100000 or debt_sum > 1000000000:
-        #     debt_sum_listorg = get_listorg_debt_sum(inn, driver)
-        #     if debt_sum_listorg > 0:
-        #         # Если второй источник тоже подозрительный, возвращаем "Подозрительная сумма"
-        #         if debt_sum_listorg < 100000 or debt_sum_listorg > 1000000000:
-        #             return f"Подозрительная сумма ({debt_sum})"
-        #         else:
-        #             return debt_sum_listorg
-        #     else:
-        #         return f"Подозрительная сумма ({debt_sum})"
-        # else:
-        #     return debt_sum
-    else:
-        # Если на companium.ru ничего не нашли, пробуем list-org.com
-        debt_sum_listorg = get_listorg_debt_sum(inn, driver)
-        if debt_sum_listorg > 0:
-            return debt_sum_listorg
-        else:
-            return "Нет данных"
+    for attempt in range(max_retries):
+        try:
+            # Проверяем, что драйвер еще жив
+            if driver:
+                try:
+                    driver.current_url
+                except Exception:
+                    print(f"[{inn}] Драйвер неживой, пересоздаем...")
+                    driver.quit()
+                    driver = None
+            
+            # Сначала пробуем companium.ru
+            debt_sum = get_companium_debt_sum(inn, driver)
+            
+            # Проверяем результат с companium.ru
+            if debt_sum > 0:
+                return debt_sum
+            else:
+                # Если на companium.ru ничего не нашли, пробуем list-org.com
+                debt_sum_listorg = get_listorg_debt_sum(inn, driver)
+                if debt_sum_listorg > 0:
+                    return debt_sum_listorg
+                else:
+                    return "Нет данных"
+                    
+        except Exception as e:
+            error_str = str(e)
+            print(f"[{inn}] Попытка {attempt + 1}/{max_retries}: Ошибка - {error_str}")
+            
+            # Если это ошибка подключения, пересоздаем драйвер
+            if "Connection refused" in error_str or "Max retries exceeded" in error_str:
+                print(f"[{inn}] Обнаружена ошибка подключения, пересоздаем драйвер...")
+                try:
+                    if driver:
+                        driver.quit()
+                except:
+                    pass
+                driver = None
+                
+                # Если это последняя попытка, возвращаем ошибку
+                if attempt == max_retries - 1:
+                    return f"Ошибка подключения: {error_str}"
+                
+                # Даем время на восстановление
+                time.sleep(3)
+            else:
+                # Для других ошибок просто возвращаем результат
+                return f"Ошибка: {error_str}"
+    
+    return "Нет данных"
 
 def format_debt_sum(debt_sum):
     """Форматирует сумму долга для отображения"""
@@ -612,8 +638,16 @@ def main(base_dir):
     # Создаем один экземпляр браузера для всего процесса
     print("Создаем экземпляр браузера...")
     chrome_options = get_chrome_options_with_proxy()
-    driver = webdriver.Chrome(service=ChromeService(ChromeDriverManager().install()), options=chrome_options)
-    print("Браузер создан успешно!")
+    try:
+        driver = webdriver.Chrome(
+            service=ChromeService(ChromeDriverManager().install()), 
+            options=chrome_options
+        )
+        print("Браузер создан успешно!")
+    except Exception as e:
+        print(f"Ошибка при создании браузера: {e}")
+        print("Убедитесь, что ChromeDriver установлен и доступен")
+        raise
 
     # --- КЭШ: Оборачиваем основной цикл в try...finally для гарантированного сохранения кэша ---
     try:
@@ -644,7 +678,22 @@ def main(base_dir):
             try:
                 debt = get_debt_sum_with_fallback(inn, driver)
             except Exception as e:
-                print(f"[{inn}] Ошибка: {e}")
+                print(f"[{inn}] Критическая ошибка при парсинге: {e}")
+                # Пытаемся пересоздать драйвер при критической ошибке
+                try:
+                    driver.quit()
+                except:
+                    pass
+                try:
+                    print(f"[{inn}] Пересоздаем драйвер...")
+                    chrome_options = get_chrome_options_with_proxy()
+                    driver = webdriver.Chrome(
+                        service=ChromeService(ChromeDriverManager().install()), 
+                        options=chrome_options
+                    )
+                    print(f"[{inn}] Драйвер пересоздан успешно!")
+                except Exception as e2:
+                    print(f"[{inn}] Не удалось пересоздать драйвер: {e2}")
                 debt = "Ошибка"
 
             # Создаем итоговый словарь для этой компании

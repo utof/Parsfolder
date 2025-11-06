@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import List, Optional
 
 from aiogram import Bot
-from aiogram.types import InlineKeyboardMarkup
+from aiogram.types import InlineKeyboardMarkup, FSInputFile
 from loguru import logger
 
 from bot.keyboards.menu import get_error_action_keyboard, get_step_selection_keyboard
@@ -94,8 +94,7 @@ class NotificationService:
         )
         if remaining > 0:
             text += f"\nОсталось шагов: {remaining}"
-        else:
-            text += "\n🎉 Все шаги выполнены!"
+        # Убрано "🎉 Все шаги выполнены!" - это отправляется отдельно через notify_completion
 
         await self._send_with_debounce(user_id, text)
 
@@ -202,12 +201,13 @@ class NotificationService:
                 )
                 return
 
-            with open(file, "rb") as f:
-                await self.bot.send_document(
-                    chat_id=user_id,
-                    document=f,
-                    caption=caption or f"📎 {file.name}",
-                )
+            # Используем FSInputFile для отправки файла через aiogram
+            input_file = FSInputFile(file_path)
+            await self.bot.send_document(
+                chat_id=user_id,
+                document=input_file,
+                caption=caption or f"📎 {file.name}",
+            )
             logger.info(f"Файл {file_path} отправлен user_id={user_id}")
         except Exception as e:
             logger.error(f"Ошибка при отправке файла {file_path} user_id={user_id}: {e}")

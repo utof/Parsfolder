@@ -2,7 +2,10 @@ import re
 from patchright.sync_api import Page, sync_playwright
 from dotenv import load_dotenv
 import os
-from twocaptcha import TwoCaptcha
+try:
+    from twocaptcha import TwoCaptcha
+except ImportError:
+    TwoCaptcha = None
 import time
 import numpy as np
 load_dotenv()

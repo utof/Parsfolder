@@ -3,11 +3,41 @@ import numpy as np
 from datetime import datetime
 import os
 import json
-from .playwright_scraper import Scraper
 import time
 import threading
-import keyboard
+import sys
+import subprocess
 from loguru import logger  # Added for logging
+
+# Гарантированная установка необходимых модулей
+def _ensure_dependencies():
+    """Гарантирует, что все необходимые зависимости установлены."""
+    required_modules = [
+        ('twocaptcha', '2captcha-python'),  # Правильный пакет: 2captcha-python
+        ('patchright', 'patchright'),
+        ('playwright', 'playwright'),
+        ('keyboard', 'keyboard')
+    ]
+    
+    for module_name, package in required_modules:
+        try:
+            __import__(module_name)
+        except ImportError:
+            print(f"⚠️  Модуль {module_name} не найден. Устанавливаем {package}...")
+            try:
+                subprocess.check_call([sys.executable, '-m', 'pip', 'install', '-q', package])
+                print(f"✅ {package} установлен успешно!")
+            except Exception as e:
+                print(f"❌ Ошибка при установке {package}: {e}")
+
+_ensure_dependencies()
+
+from .playwright_scraper import Scraper
+try:
+    import keyboard
+    KEYBOARD_AVAILABLE = True
+except ImportError:
+    KEYBOARD_AVAILABLE = False
 
 
 # --- Configuration ---
@@ -62,6 +92,11 @@ class SleepConfig:
 
 def keyboard_listener(config: SleepConfig, stop_event: threading.Event):
     """Listens for keyboard input to adjust sleep parameters."""
+    if not KEYBOARD_AVAILABLE:
+        print("\n[INFO] Keyboard module not available. Real-time controls disabled.")
+        print("       (This is normal in Docker or when running without sudo)")
+        return
+    
     print("\n--- Real-time Controls ---")
     print("Left/Right Arrows: Adjust average sleep time.")
     print("Up/Down Arrows: Adjust sleep time sigma (randomness).")
@@ -79,10 +114,11 @@ def keyboard_listener(config: SleepConfig, stop_event: threading.Event):
                     config.change_sigma(-config.step)
                 elif event.name == 'up':
                     config.change_sigma(config.step)
-        except Exception:
+        except Exception as e:
             # This can happen if the script doesn't have the right permissions
             if not stop_event.is_set():
-                print("\n[WARNING] Could not read keyboard input. Run with sudo or as administrator if needed.")
+                print(f"\n[WARNING] Could not read keyboard input: {e}")
+                print("          Run with sudo or as administrator if needed.")
             break
         time.sleep(0.1) # Small delay to prevent high CPU usage
 
@@ -318,8 +354,12 @@ def main(base_dir):
     # Stop the keyboard listener thread
     print("Processing finished. Stopping keyboard listener.")
     stop_listener_event.set()
-    # A small trick to unblock keyboard.read_event() if it's waiting
-    keyboard.press_and_release('esc') 
+    # A small trick to unblock keyboard.read_event() if it's waiting (только если keyboard доступен)
+    if KEYBOARD_AVAILABLE:
+        try:
+            keyboard.press_and_release('esc')
+        except Exception:
+            pass  # Ignore errors, keyboard may not be available
     listener_thread.join(timeout=1)
 
     # Process the collected JSON data
@@ -332,6 +372,14 @@ def main(base_dir):
     # 3. Filter Data
     print("Filtering data based on the rules...")
     initial_rows = len(df)
+    
+    # Проверка на пустой DataFrame
+    if len(df) == 0:
+        print("Warning: DataFrame is empty. No data to process.")
+        # Create empty output file
+        df.to_excel(output_filename, index=False)
+        print(f"Created empty output file: {output_filename}")
+        return
 
     # Rule 1: Remove rows if 3 or more financial columns are empty ("нет данных")
     # Check if FINANCIAL_COLS exist in the DataFrame before calling dropna
@@ -341,24 +389,44 @@ def main(base_dir):
     else:
         print(f"Warning: Financial columns {FINANCIAL_COLS} not found in DataFrame. Skipping financial data filtering.")
 
-    # Rule 2: Remove rows based on reporting status
-    df = df[df[COL_LAST_REPORT_YEAR] != "до 2021 года"]
-    df = df[df[COL_COMMENT] != "сдавалась менее 2 раз"]
+    # Rule 2: Remove rows based on reporting status (проверяем существование столбцов)
+    if COL_LAST_REPORT_YEAR in df.columns:
+        df = df[df[COL_LAST_REPORT_YEAR] != "до 2021 года"]
+    else:
+        print(f"Warning: Column '{COL_LAST_REPORT_YEAR}' not found. Skipping this filter.")
+    
+    if COL_COMMENT in df.columns:
+        df = df[df[COL_COMMENT] != "сдавалась менее 2 раз"]
+    else:
+        print(f"Warning: Column '{COL_COMMENT}' not found. Skipping this filter.")
 
     print(f"Filtered out {initial_rows - len(df)} rows. {len(df)} rows remaining.")
 
 
     # 4. Sort Data
-    print("Sorting data...")
-    # Create a temporary column for sorting by region
-    df['is_moscow_region'] = df['Регион'].isin(['Москва', 'Московская область'])
-
-    # Sort by Moscow region first (descending, so True comes first),
-    # then by max revenue (descending)
-    df.sort_values(by=['is_moscow_region', COL_REVENUE_MAX], ascending=[False, False], inplace=True)
-
-    # Drop the temporary sorting column
-    df.drop(columns='is_moscow_region', inplace=True)
+    if len(df) > 0:
+        print("Sorting data...")
+        # Create a temporary column for sorting by region
+        if 'Регион' in df.columns:
+            df['is_moscow_region'] = df['Регион'].isin(['Москва', 'Московская область'])
+            
+            # Sort by Moscow region first (descending, so True comes first),
+            # then by max revenue (descending) if that column exists
+            sort_columns = ['is_moscow_region']
+            sort_ascending = [False]
+            
+            if COL_REVENUE_MAX in df.columns:
+                sort_columns.append(COL_REVENUE_MAX)
+                sort_ascending.append(False)
+            
+            df.sort_values(by=sort_columns, ascending=sort_ascending, inplace=True)
+            
+            # Drop the temporary sorting column
+            df.drop(columns='is_moscow_region', inplace=True)
+        else:
+            print("Warning: 'Регион' column not found. Skipping sorting.")
+    else:
+        print("Skipping sort - no data to sort")
 
     # 5. Save Results
     df.to_excel(output_filename, index=False, float_format='%.0f')  # Save floats as integers
