@@ -227,3 +227,57 @@ class NotificationService:
         }
         return status_map.get(status, status)
 
+    async def notify_schedule_created(self, user_id: int, schedule) -> None:
+        """Уведомление о создании расписания."""
+        from bot.models.schedule import Schedule
+
+        if not isinstance(schedule, Schedule):
+            return
+
+        text = (
+            f"📅 <b>Расписание создано</b>\n\n"
+            f"Имя: {schedule.name or 'Без имени'}\n"
+            f"Описание: {schedule.to_human_readable()}\n"
+            f"Шаг старта: {schedule.start_from_step}/5\n\n"
+            f"✅ Расписание активно и будет автоматически запускать парсинг."
+        )
+        await self._send_with_debounce(user_id, text, force=True)
+
+    async def notify_schedule_deleted(self, user_id: int, schedule_id: int) -> None:
+        """Уведомление об удалении расписания."""
+        text = (
+            f"🗑️ <b>Расписание удалено</b>\n\n"
+            f"ID: {schedule_id}\n\n"
+            f"Расписание больше не будет запускать парсинг."
+        )
+        await self._send_with_debounce(user_id, text, force=True)
+
+    async def notify_schedule_triggered(self, user_id: int, schedule) -> None:
+        """Уведомление о запуске по расписанию."""
+        from bot.models.schedule import Schedule
+
+        if not isinstance(schedule, Schedule):
+            return
+
+        text = (
+            f"⏰ <b>Автозапуск парсинга по расписанию</b>\n\n"
+            f"Имя: {schedule.name or 'Без имени'}\n"
+            f"Шаг старта: {schedule.start_from_step}/5\n\n"
+            f"🚀 Парсинг запущен автоматически."
+        )
+        await self._send_with_debounce(user_id, text, force=True)
+
+    async def notify_schedule_skipped(self, user_id: int, schedule) -> None:
+        """Уведомление о пропуске расписания."""
+        from bot.models.schedule import Schedule
+
+        if not isinstance(schedule, Schedule):
+            return
+
+        text = (
+            f"⚠️ <b>Автозапуск пропущен</b>\n\n"
+            f"Причина: активный процесс парсинга\n\n"
+            f"Следующий запуск: {schedule.get_next_run_time().strftime('%d.%m.%Y %H:%M')}"
+        )
+        await self._send_with_debounce(user_id, text)
+

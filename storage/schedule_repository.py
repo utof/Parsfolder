@@ -2,10 +2,11 @@
 
 import json
 from datetime import datetime
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from loguru import logger
 
+from bot.models.schedule import Schedule, ScheduleRepeat
 from storage.database import Database
 
 
@@ -97,6 +98,36 @@ class ScheduleRepository:
             return [self._row_to_dict(row) for row in rows]
         except Exception as e:
             logger.error(f"Ошибка при получении активных расписаний: {e}")
+            raise
+
+    async def get_all_active_schedules_for_user(
+        self, user_id: int
+    ) -> List[Dict]:
+        """Получение всех активных расписаний пользователя."""
+        try:
+            cursor = await self.db.execute(
+                "SELECT * FROM schedules WHERE user_id = ? AND is_active = 1 ORDER BY next_run_at",
+                (user_id,),
+            )
+            rows = await cursor.fetchall()
+            return [self._row_to_dict(row) for row in rows]
+        except Exception as e:
+            logger.error(
+                f"Ошибка при получении активных расписаний для user_id={user_id}: {e}"
+            )
+            raise
+
+    async def get_count_for_user(self, user_id: int) -> int:
+        """Получение количества расписаний пользователя."""
+        try:
+            cursor = await self.db.execute(
+                "SELECT COUNT(*) as count FROM schedules WHERE user_id = ? AND is_active = 1",
+                (user_id,),
+            )
+            row = await cursor.fetchone()
+            return row["count"] if row else 0
+        except Exception as e:
+            logger.error(f"Ошибка при подсчёте расписаний для user_id={user_id}: {e}")
             raise
 
     async def update(self, schedule_id: int, **kwargs) -> None:

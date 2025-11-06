@@ -10,21 +10,22 @@ from aiogram.enums import ParseMode
 from loguru import logger
 
 from bot.config import BotConfig
-from bot.handlers import common, download, help, pipeline, start, status
+from bot.handlers import common, download, help, pipeline, scheduler, start, status
 from bot.middleware.auth import AuthMiddleware
 from bot.services.file_manager import FileManager
 from bot.services.notification_service import NotificationService
 from bot.services.pipeline_orchestrator import PipelineOrchestrator
+from bot.services.scheduler_service import SchedulerService
 from storage.database import Database
 
 # Добавляем корневую директорию в путь для импортов
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 
-def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, PipelineOrchestrator]:
+def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, PipelineOrchestrator, SchedulerService]:
     """Фабрика компонентов бота (простая DI).
 
-    Возвращает кортеж (bot, dp, orchestrator).
+    Возвращает кортеж (bot, dp, orchestrator, scheduler_service).
     """
     bot = Bot(
         token=config.BOT_TOKEN,
@@ -41,6 +42,12 @@ def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, Pipel
         notification_service=notification_service,
         log_dir=config.LOG_DIR,
         max_log_size_mb=config.MAX_LOG_FILE_SIZE_MB,
+    )
+    scheduler_service = SchedulerService(
+        database=db,
+        orchestrator=orchestrator,
+        notification_service=notification_service,
+        max_schedules_per_user=config.MAX_SCHEDULES_PER_USER,
     )
 
     # Middleware
@@ -59,19 +66,24 @@ def _create_app(config: BotConfig, db: Database) -> tuple[Bot, Dispatcher, Pipel
     dp.include_router(
         download.create_download_router(file_manager, notification_service)
     )
+    dp.include_router(scheduler.create_scheduler_router(scheduler_service))
 
     # Хуки старта/остановки
     @dp.startup()
     async def _on_startup() -> None:
         logger.info("Инициализация: восстановление состояний пайплайнов")
         await orchestrator.recover_pipeline_states()
+        logger.info("Запуск планировщика")
+        await scheduler_service.start_scheduler()
         logger.info("Инициализация завершена")
 
     @dp.shutdown()
     async def _on_shutdown() -> None:
+        logger.info("Остановка планировщика")
+        await scheduler_service.stop_scheduler()
         logger.info("Остановка бота: освобождение ресурсов")
 
-    return bot, dp, orchestrator
+    return bot, dp, orchestrator, scheduler_service
 
 
 async def main():
@@ -98,7 +110,7 @@ async def main():
     async with Database(config.SQLITE_PATH) as db:
         logger.info("База данных инициализирована")
 
-        bot, dp, _ = _create_app(config, db)
+        bot, dp, _, _ = _create_app(config, db)
 
         try:
             logger.info("Бот запущен и готов к работе")

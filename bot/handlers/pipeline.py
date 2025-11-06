@@ -28,20 +28,27 @@ def create_pipeline_router(
 
         # Проверяем, нет ли уже активного процесса
         try:
-            state = await orchestrator.get_status(user_id)
-            if state and state.status.value in ["running", "paused"]:
+            # Проверяем статус в БД и реальной активности
+            is_active = await orchestrator.is_pipeline_active(user_id)
+            if is_active:
+                state = await orchestrator.get_status(user_id)
+                logger.warning(
+                    f"Попытка запустить парсинг для user_id={user_id}, "
+                    f"но процесс уже выполняется: статус={state.status.value if state else 'unknown'}, "
+                    f"шаг={state.current_step}/{state.total_steps if state else 'unknown'}"
+                )
                 try:
                     await message.answer(
                         "⚠️ <b>У вас уже есть активный процесс парсинга</b>\n\n"
-                        f"Текущий статус: {state.status.value}\n"
-                        f"Текущий шаг: {state.current_step}/{state.total_steps}",
+                        f"Текущий статус: {state.status.value if state else 'выполняется'}\n"
+                        f"Текущий шаг: {state.current_step}/{state.total_steps if state else '?'}",
                         reply_markup=get_main_menu_keyboard(),
                     )
                 except TelegramNetworkError:
                     logger.warning(f"Ошибка сети при отправке сообщения user_id={user_id}")
                 return
         except Exception as e:
-            logger.error(f"Ошибка при проверке статуса: {e}")
+            logger.error(f"Ошибка при проверке активности парсинга для user_id={user_id}: {e}")
 
         # Показываем выбор шага
         text = (

@@ -103,6 +103,10 @@ class PipelineOrchestrator:
         self, user_id: int, start_from_step: int = 1
     ) -> PipelineState:
         """Запуск пайплайна с указанного шага."""
+        logger.info(
+            f"Попытка запуска пайплайна для user_id={user_id} с шага {start_from_step}"
+        )
+        
         # Проверяем, нет ли уже активного процесса
         existing_state = await self.state_repo.load_state(user_id)
         if existing_state and existing_state.status in [
@@ -111,13 +115,19 @@ class PipelineOrchestrator:
         ]:
             # Проверяем, действительно ли процесс выполняется
             if await self.is_pipeline_active(user_id):
+                logger.error(
+                    f"КОНФЛИКТ: У пользователя {user_id} уже есть активный процесс парсинга. "
+                    f"Статус: {existing_state.status.value}, текущий шаг: {existing_state.current_step}/{existing_state.total_steps}. "
+                    f"Повторный запуск заблокирован."
+                )
                 raise ValueError(
                     f"У пользователя {user_id} уже есть активный процесс парсинга"
                 )
             else:
                 # Процесс был прерван, очищаем состояние
                 logger.warning(
-                    f"Обнаружен зависший пайплайн для user_id={user_id}, очищаем состояние"
+                    f"Обнаружен зависший пайплайн для user_id={user_id} (статус: {existing_state.status.value}), "
+                    f"очищаем состояние и позволяем новый запуск"
                 )
                 existing_state.status = PipelineStatus.FAILED
                 existing_state.completed_at = datetime.now()

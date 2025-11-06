@@ -7,6 +7,7 @@ from bot.models.pipeline_state import (
     StepInfo,
     StepStatus,
 )
+from bot.models.schedule import Schedule, ScheduleRepeat
 
 __all__ = [
     "PipelineState",
@@ -14,5 +15,7 @@ __all__ = [
     "StepInfo",
     "StepStatus",
     "ExecutionResult",
+    "Schedule",
+    "ScheduleRepeat",
 ]
 
