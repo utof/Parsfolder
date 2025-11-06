@@ -1,0 +1,45 @@
+# Version control
+.git
+.gitignore
+.gitattributes
+
+# IDE & Editor
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Python
+__pycache__
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+build/
+dist/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+
+# Documentation
+docs/
+*.md
+!README.md
+
+# OS
+Thumbs.db
+.DS_Store
+logs/
+outputs/
+storage/
+*.db
+*.sqlite
+debug_*.html
+analysis_*.html
+proxy_auth_plugin.zip

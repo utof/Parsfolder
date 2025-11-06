@@ -1,0 +1,64 @@
+name: Docker Compose Integration Tests
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+  schedule:
+    - cron: '0 2 * * *'
+
+jobs:
+  compose-test:
+    runs-on: ubuntu-latest
+    
+    services:
+      docker:
+        image: docker:latest
+        options: --privileged
+    
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v3
+      
+      - name: Create .env file
+        run: |
+          cp .env.example .env
+          echo "BOT_TOKEN=test_token_12345678" >> .env
+          echo "ALLOWED_USERS=123456789" >> .env
+      
+      - name: Build Docker image
+        run: |
+          docker build -t parsfolder:test -f Dockerfile .
+      
+      - name: Start services (dev)
+        run: |
+          docker-compose -f docker-compose.dev.yml up -d
+          sleep 10
+      
+      - name: Check service health
+        run: |
+          docker-compose -f docker-compose.dev.yml ps
+          docker-compose -f docker-compose.dev.yml logs
+      
+      - name: Run tests
+        run: |
+          docker-compose -f docker-compose.dev.yml exec -T bot python -m pytest tests/ -v
+      
+      - name: Check logs for errors
+        if: failure()
+        run: |
+          docker-compose -f docker-compose.dev.yml logs bot
+      
+      - name: Stop services
+        if: always()
+        run: |
+          docker-compose -f docker-compose.dev.yml down -v
+
