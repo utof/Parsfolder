@@ -1180,9 +1180,13 @@ chrome.webRequest.onAuthRequired.addListener(
 
     def export_to_excel(self, filename="result.xlsx"):
         if self.data:
+            import os
+            outputs_dir = "outputs"
+            os.makedirs(outputs_dir, exist_ok=True)
+            filepath = os.path.join(outputs_dir, filename)
             df = pd.DataFrame(self.data)
-            df.to_excel(filename, index=False)
-            print(f"Данные сохранены в {filename}")
+            df.to_excel(filepath, index=False)
+            print(f"Данные сохранены в {filepath}")
 
     def run(self):
         # 1. Парсим rau.nalog.gov.ru/legal-cases (всех)

@@ -4,7 +4,9 @@ from main import RauParser
 
 def main(base_dir):
     parser = RauParser()
-    output_file = os.path.join(base_dir, "filtered_companies.xlsx")
+    outputs_dir = os.path.join(base_dir, "outputs")
+    os.makedirs(outputs_dir, exist_ok=True)
+    output_file = os.path.join(outputs_dir, "filtered_companies.xlsx")
     
     print("Собираем все организации с rau.nalog.gov.ru...")
     companies = parser.get_companies()

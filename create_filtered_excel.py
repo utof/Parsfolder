@@ -9,8 +9,10 @@ def create_filtered_excel(base_dir):
     - ИЛИ в ячейке написано 'Подозрительная сумма (ЧИСЛО)', где ЧИСЛО > 100_000_000
     - ИЛИ в ячейке написано 'Нет данных' И в названии есть МУП/ГУП/ФГУП (без учета регистра)
     """
-    input_file = os.path.join(base_dir, "filtered_rau_companies_with_debts.xlsx")
-    output_file = os.path.join(base_dir, "filtered_companies_large_debts.xlsx")
+    outputs_dir = os.path.join(base_dir, "outputs")
+    os.makedirs(outputs_dir, exist_ok=True)
+    input_file = os.path.join(outputs_dir, "filtered_rau_companies_with_debts.xlsx")
+    output_file = os.path.join(outputs_dir, "filtered_companies_large_debts.xlsx")
     try:
         df = pd.read_excel(input_file)
         print(f"Загружено {len(df)} записей из исходного файла")

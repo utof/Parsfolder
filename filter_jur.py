@@ -52,8 +52,10 @@ def is_jur(name):
     return False
 
 def main(base_dir):
-    input_file = os.path.join(base_dir, "filtered_companies.xlsx")
-    output_file = os.path.join(base_dir, "filtered_companies_jur.xlsx")
+    outputs_dir = os.path.join(base_dir, "outputs")
+    os.makedirs(outputs_dir, exist_ok=True)
+    input_file = os.path.join(outputs_dir, "filtered_companies.xlsx")
+    output_file = os.path.join(outputs_dir, "filtered_companies_jur.xlsx")
 
     df = pd.read_excel(input_file)
     keep_mask = []

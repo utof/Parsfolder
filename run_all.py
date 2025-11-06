@@ -62,7 +62,7 @@ def main():
             # Pass the base application path to each function
             function_to_run(application_path)
 
-            expected_output_path = os.path.join(application_path, expected_output_filename)
+            expected_output_path = os.path.join(application_path, "outputs", expected_output_filename)
             if os.path.exists(expected_output_path):
                 print(f"✅  [ГОТОВО] Шаг {i+1}/{len(steps)}: {description}")
                 print(f"   -> Создан файл: {expected_output_path}")

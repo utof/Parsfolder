@@ -150,3 +150,4 @@ setup: install-dev ## Полная настройка проекта (созда
 
 .DEFAULT_GOAL := help
 
+

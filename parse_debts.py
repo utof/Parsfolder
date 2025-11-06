@@ -575,8 +575,10 @@ def calculate_eta(start_time, processed, total):
     return eta_time.strftime("%H:%M:%S")
 
 def main(base_dir):
-    input_file = os.path.join(base_dir, "filtered_companies_jur.xlsx")
-    output_file = os.path.join(base_dir, "filtered_rau_companies_with_debts.xlsx")
+    outputs_dir = os.path.join(base_dir, "outputs")
+    os.makedirs(outputs_dir, exist_ok=True)
+    input_file = os.path.join(outputs_dir, "filtered_companies_jur.xlsx")
+    output_file = os.path.join(outputs_dir, "filtered_rau_companies_with_debts.xlsx")
     
     # --- КЭШ: Определяем путь к файлу кэша и инициализируем менеджер ---
     cache_file = os.path.join(base_dir, "inn_cache.json")
